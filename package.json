@@ -1,0 +1,23 @@
+{
+  "name": "antigravity-dg",
+  "version": "0.1.0",
+  "description": "Code-grounded interactive diagramming MCP App and CLI for Google Antigravity",
+  "type": "module",
+  "bin": {
+    "dg": "./bin/dg"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "esbuild src/cli/index.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=dist/cli.mjs",
+    "test": "node --test test/*.test.ts",
+    "test:ops": "node --test test/ops.test.ts"
+  },
+  "dependencies": {
+    "elkjs": "^0.11.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.27.0",
+    "typescript": "^5.9.0"
+  }
+}

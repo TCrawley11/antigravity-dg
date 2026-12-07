@@ -1,0 +1,101 @@
+{
+  "kinds": [
+    {
+      "name": "test",
+      "meaning": "Tests: unit, integration, fixtures, test helpers",
+      "color": "#3fb950",
+      "shape": "square",
+      "icon": "check",
+      "tag": "TEST",
+      "match": [
+        "**/tests/**",
+        "**/test/**",
+        "**/test_*.*",
+        "**/*_test.*",
+        "**/*_tests.*",
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/conftest.py"
+      ]
+    },
+    {
+      "name": "process",
+      "meaning": "Code that does work: a function, module, ROS node or service",
+      "color": "#8b949e",
+      "shape": "rounded",
+      "needs_tests": true
+    },
+    {
+      "name": "store",
+      "meaning": "Holds data: a database, cache, queue or on-disk store",
+      "color": "#d29922",
+      "shape": "cylinder"
+    },
+    {
+      "name": "io",
+      "label": "I/O",
+      "meaning": "Where data enters or leaves the system: a sensor, camera, topic, user input",
+      "color": "#58a6ff",
+      "shape": "slanted"
+    },
+    {
+      "name": "config",
+      "meaning": "Settings and parameters read at startup",
+      "color": "#bc8cff",
+      "shape": "hexagon",
+      "icon": "gear",
+      "match": ["**/*.yaml", "**/*.yml", "**/*.toml", "**/*.ini", "**/config/**", "**/params/**"]
+    },
+    {
+      "name": "file",
+      "meaning": "A file or artifact made or used: dataset, model weights, report",
+      "color": "#39c5cf",
+      "shape": "document"
+    },
+    {
+      "name": "actor",
+      "meaning": "A person or outside agent that acts on the system",
+      "color": "#f778ba",
+      "shape": "pill",
+      "icon": "user"
+    },
+    {
+      "name": "hw",
+      "label": "Hardware",
+      "meaning": "Physical hardware: a board, GPU, sensor unit, the vehicle",
+      "color": "#ff7b72",
+      "shape": "rounded",
+      "border": "double",
+      "icon": "chip"
+    },
+    {
+      "name": "external",
+      "meaning": "Not ours: a library, another team's code, a third-party service",
+      "color": "#8b949e",
+      "shape": "rounded",
+      "border": "dashed",
+      "fade": 0.7,
+      "icon": "cloud"
+    }
+  ],
+  "edges": [
+    {
+      "name": "tests",
+      "meaning": "A test checks the code it points to",
+      "color": "#3fb950",
+      "border": "dotted",
+      "arrow": "open",
+      "covers": true
+    },
+    {
+      "name": "data",
+      "meaning": "Data flows along it"
+    },
+    {
+      "name": "control",
+      "meaning": "Calls, triggers or configures; no data handed over",
+      "border": "dashed",
+      "arrow": "open"
+    }
+  ]
+}
