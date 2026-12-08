@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "dg": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/dist/server.mjs"],
+      "env": {
+        "DG_STYLES": "${PLUGIN_ROOT}/styles.json",
+        "DG_WIDGET_HTML": "${PLUGIN_ROOT}/dist/widget.html"
+      }
+    }
+  }
+}

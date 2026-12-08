@@ -8,12 +8,17 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "esbuild src/cli/index.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outfile=dist/cli.mjs",
+    "build": "node scripts/build.mjs",
     "test": "node --test test/*.test.ts",
-    "test:ops": "node --test test/ops.test.ts"
+    "test:ops": "node --test test/ops.test.ts",
+    "test:handlers": "node --test test/handlers.test.ts",
+    "plugin:validate": "agy plugin validate --strict plugin"
   },
   "dependencies": {
-    "elkjs": "^0.11.0"
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "elkjs": "^0.11.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

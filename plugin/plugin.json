@@ -1,0 +1,13 @@
+{
+  "name": "dg",
+  "displayName": "Diagram Studio (dg)",
+  "description": "Code-grounded interactive architecture diagrams, decision cards, click-to-source navigation, and direct side-pane editing.",
+  "version": "0.1.0",
+  "logo": "assets/logo.svg",
+  "repository": "https://github.com/TCrawley11/antigravity-dg",
+  "suggestedPrompts": [
+    "Diagram the architecture of this repository in Diagram Studio",
+    "Show test coverage gaps across the core modules as a diagram",
+    "Present our design options as decision cards anchored to the diagram"
+  ]
+}
