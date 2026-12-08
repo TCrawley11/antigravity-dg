@@ -1,4 +1,4 @@
-import type { Change, DecideAnswer, Doc, Edge, Group, Node, Op, Rect } from '../core/types.ts';
+import type { Change, DecideAnswer, Direction, Doc, Edge, Group, Node, Op, Rect } from '../core/types.ts';
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -225,6 +225,138 @@ export function focusSet(
     if (on.has(e.from) || on.has(e.to)) on.add(e.id);
   }
   return on;
+}
+
+/**
+ * Builds a crisp SVG path with rounded quadratic corners at orthogonal bends,
+ * collapsing consecutive duplicate or collinear points first.
+ */
+export function buildRoundedPath(points: [number, number][], radius = 8): string {
+  if (points.length === 0) return '';
+  const dedup: [number, number][] = [points[0]!];
+  for (let i = 1; i < points.length; i++) {
+    const prev = dedup[dedup.length - 1]!;
+    const cur = points[i]!;
+    if (prev[0] !== cur[0] || prev[1] !== cur[1]) dedup.push(cur);
+  }
+  if (dedup.length === 1) return `M${dedup[0]![0]} ${dedup[0]![1]}`;
+  if (dedup.length === 2) return `M${dedup[0]![0]} ${dedup[0]![1]} L${dedup[1]![0]} ${dedup[1]![1]}`;
+
+  // Remove strictly collinear intermediate points.
+  const clean: [number, number][] = [dedup[0]!];
+  for (let i = 1; i < dedup.length - 1; i++) {
+    const a = clean[clean.length - 1]!;
+    const b = dedup[i]!;
+    const c = dedup[i + 1]!;
+    const cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    if (cross !== 0) clean.push(b);
+  }
+  clean.push(dedup[dedup.length - 1]!);
+  if (clean.length === 2) return `M${clean[0]![0]} ${clean[0]![1]} L${clean[1]![0]} ${clean[1]![1]}`;
+
+  let d = `M${clean[0]![0]} ${clean[0]![1]}`;
+  for (let i = 1; i < clean.length - 1; i++) {
+    const prev = clean[i - 1]!;
+    const curr = clean[i]!;
+    const next = clean[i + 1]!;
+    const dx1 = curr[0] - prev[0];
+    const dy1 = curr[1] - prev[1];
+    const dx2 = next[0] - curr[0];
+    const dy2 = next[1] - curr[1];
+    const len1 = Math.hypot(dx1, dy1);
+    const len2 = Math.hypot(dx2, dy2);
+    const r = Math.min(radius, len1 / 2, len2 / 2);
+    if (r < 0.5) {
+      d += ` L${curr[0]} ${curr[1]}`;
+      continue;
+    }
+    const p1x = curr[0] - (dx1 / len1) * r;
+    const p1y = curr[1] - (dy1 / len1) * r;
+    const p2x = curr[0] + (dx2 / len2) * r;
+    const p2y = curr[1] + (dy2 / len2) * r;
+    d += ` L${p1x.toFixed(1)} ${p1y.toFixed(1)} Q${curr[0]} ${curr[1]} ${p2x.toFixed(1)} ${p2y.toFixed(1)}`;
+  }
+  const last = clean[clean.length - 1]!;
+  d += ` L${last[0]} ${last[1]}`;
+  return d;
+}
+
+export interface CameraState {
+  scale: number;
+  tx: number;
+  ty: number;
+}
+
+/**
+ * Default Antigravity Studio camera: crisp 100% (`scale = 1.0`) native readability.
+ * Centers diagrams smaller than the viewport; for larger diagrams, anchors cleanly
+ * to the entry side (left for RIGHT, top-center for DOWN) so you can drag/pan naturally.
+ */
+export function computeDefaultCamera(
+  contentW: number,
+  contentH: number,
+  viewW: number,
+  viewH: number,
+  direction: Direction,
+): CameraState {
+  const scale = 1;
+  const pad = 20;
+  const tx =
+    contentW <= viewW - pad * 2
+      ? Math.round((viewW - contentW) / 2)
+      : direction === 'DOWN'
+        ? Math.round((viewW - contentW) / 2)
+        : pad;
+  const ty =
+    contentH <= viewH - pad * 2
+      ? Math.round((viewH - contentH) / 2)
+      : pad;
+  return { scale, tx, ty };
+}
+
+/**
+ * Fit-all camera when the user explicitly clicks the `Fit` button.
+ */
+export function computeFitCamera(
+  contentW: number,
+  contentH: number,
+  viewW: number,
+  viewH: number,
+): CameraState {
+  const pad = 24;
+  const usableW = Math.max(60, viewW - pad * 2);
+  const usableH = Math.max(60, viewH - pad * 2);
+  const scale = Math.max(0.15, Math.min(1.25, Math.min(usableW / Math.max(1, contentW), usableH / Math.max(1, contentH))));
+  const tx = Math.round((viewW - contentW * scale) / 2);
+  const ty = Math.round((viewH - contentH * scale) / 2);
+  return { scale, tx, ty };
+}
+
+/**
+ * Converts a click/drag coordinate `(mx, my)` inside the minimap into the camera
+ * translation `(tx, ty)` that centers the main viewport on that diagram point.
+ */
+export function minimapPointToCamera(
+  mx: number,
+  my: number,
+  miniW: number,
+  miniH: number,
+  contentW: number,
+  contentH: number,
+  viewW: number,
+  viewH: number,
+  currentScale: number,
+): { tx: number; ty: number } {
+  const pad = 6;
+  const mScale = Math.min((miniW - pad * 2) / Math.max(1, contentW), (miniH - pad * 2) / Math.max(1, contentH));
+  const ox = (miniW - contentW * mScale) / 2;
+  const oy = (miniH - contentH * mScale) / 2;
+  const worldX = (mx - ox) / Math.max(0.0001, mScale);
+  const worldY = (my - oy) / Math.max(0.0001, mScale);
+  return {
+    tx: Math.round(viewW / 2 - worldX * currentScale),
+    ty: Math.round(viewH / 2 - worldY * currentScale),
+  };
 }
 
 /**

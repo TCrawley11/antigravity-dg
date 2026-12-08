@@ -2,12 +2,16 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   badgeSpots,
+  buildRoundedPath,
   changeSummary,
   checkAnswer,
+  computeDefaultCamera,
+  computeFitCamera,
   decideAnswers,
   describeOp,
   focusSet,
   formatSelectionContext,
+  minimapPointToCamera,
   nodeKind,
   resolveSourceUri,
   suggestId,
@@ -48,6 +52,36 @@ describe('widget pure logic', () => {
     assert.match(ctx, /^Diagram selection: demo@2 "Demo pipeline" \[det,e1\]/);
     assert.match(ctx, /node det "Detector" \(src=src\/det\.cpp:12, note="30 Hz"\)/);
     assert.match(ctx, /edge e1: img "Image" -> det "Detector" "frames"/);
+  });
+
+  it('builds smooth rounded orthogonal SVG paths and collapses collinear points', () => {
+    assert.equal(buildRoundedPath([[0, 0], [50, 0], [100, 0]]), 'M0 0 L100 0');
+    const bent = buildRoundedPath([[0, 0], [100, 0], [100, 80]], 8);
+    assert.equal(bent, 'M0 0 L92.0 0.0 Q100 0 100.0 8.0 L100 80');
+    // Very short segments clamp radius cleanly (never overshoots).
+    const tight = buildRoundedPath([[0, 0], [4, 0], [4, 4]], 8);
+    assert.equal(tight, 'M0 0 L2.0 0.0 Q4 0 4.0 2.0 L4 4');
+  });
+
+  it('computes 100% default camera anchored at entry, fit camera, and minimap jump coordinates', () => {
+    // Wide RIGHT diagram stays at 1.0 scale, anchored to left padding (tx=20).
+    const wide = computeDefaultCamera(1800, 300, 700, 500, 'RIGHT');
+    assert.equal(wide.scale, 1);
+    assert.equal(wide.tx, 20);
+    assert.equal(wide.ty, 100);
+
+    // Small diagram centers horizontally & vertically at 1.0 scale.
+    const small = computeDefaultCamera(300, 200, 700, 500, 'RIGHT');
+    assert.deepEqual(small, { scale: 1, tx: 200, ty: 150 });
+
+    // Fit shrinks wide diagram to fit inside viewport.
+    const fitted = computeFitCamera(1800, 300, 700, 500);
+    assert.ok(fitted.scale < 0.4 && fitted.scale > 0.3);
+
+    // Minimap click at exact center centers the diagram in the viewport.
+    const jump = minimapPointToCamera(88, 54, 176, 108, 1000, 500, 600, 400, 1);
+    assert.equal(jump.tx, 300 - 500);
+    assert.equal(jump.ty, 200 - 250);
   });
 
   it('handles recall grading, decide picks, kind resolution, untested flags, and badge placement', () => {

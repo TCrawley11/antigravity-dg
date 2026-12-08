@@ -8,15 +8,27 @@ import {
   formatShow,
   formatShowItems,
 } from '../core/format.ts';
-import { cloneDoc, coerceImportDoc, createEmptyDoc, normalizeDirection } from '../core/model.ts';
+import {
+  cloneDoc,
+  coerceImportDoc,
+  createEmptyDoc,
+  normalizeDirection,
+  normalizeRole,
+} from '../core/model.ts';
 import { applyOps, parseOps } from '../core/ops.ts';
-import { clearDraft, loadDoc, loadDocIfExists, resolveDgDir, saveDoc } from '../core/store.ts';
+import {
+  clearDraft,
+  listDiagrams,
+  loadDoc,
+  loadDocIfExists,
+  resolveDgDir,
+  saveDoc,
+} from '../core/store.ts';
 import { formatKinds, loadStyles, resolveStyles } from '../core/styles.ts';
 import { DgError } from '../core/types.ts';
 import { formatDecideSummary, parseWireMessage } from '../core/wire.ts';
-import { renderDiagramHtml } from './render.ts';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 function readStdin(): string {
   return fs.readFileSync(0, 'utf8');
@@ -31,13 +43,6 @@ function takeFlag(args: string[], name: string): string | undefined {
   }
   args.splice(idx, 2);
   return val;
-}
-
-function takeBoolFlag(args: string[], name: string): boolean {
-  const idx = args.indexOf(name);
-  if (idx === -1) return false;
-  args.splice(idx, 1);
-  return true;
 }
 
 function parseExpect(raw: string | undefined, required: boolean): number | undefined {
@@ -65,7 +70,7 @@ export async function runCli(argv: string[]): Promise<number> {
 
   if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
     process.stdout.write(
-      'usage: dg [--dir DIR] <new|import|apply|decisions|render|show|check|kinds|msg> ...\n',
+      'usage: dg [--dir DIR] <new|import|apply|decisions|show|check|kinds|list|msg> ...\n',
     );
     return 0;
   }
@@ -78,22 +83,39 @@ export async function runCli(argv: string[]): Promise<number> {
 
   switch (cmd) {
     case 'kinds': {
-      const styles = loadStyles();
-      process.stdout.write(`${formatKinds(styles)}\n`);
+      process.stdout.write(`${formatKinds(loadStyles())}\n`);
+      return 0;
+    }
+
+    case 'list': {
+      const all = listDiagrams(dgDir);
+      if (all.length === 0) {
+        process.stdout.write('no diagrams\n');
+        return 0;
+      }
+      for (const d of all) {
+        const roleTag = d.role === 'tests' ? ` [tests${d.for ? ` for ${d.for}` : ''}]` : '';
+        process.stdout.write(`${d.id}@${d.version} "${d.title}"${roleTag} (${d.nodeCount} nodes)\n`);
+      }
       return 0;
     }
 
     case 'new': {
       const title = takeFlag(args, '--title');
       const dirRaw = takeFlag(args, '--direction');
+      const roleRaw = takeFlag(args, '--role');
+      const forId = takeFlag(args, '--for');
       const id = args[0];
       if (!id || !title) {
-        throw new DgError('bad_input', 'dg: usage: dg new <id> --title T [--direction right|down]');
+        throw new DgError('bad_input', 'dg: usage: dg new <id> --title T [--direction right|down] [--role architecture|tests] [--for archId]');
       }
       if (loadDocIfExists(dgDir, id)) {
         throw new DgError('bad_input', `dg: diagram "${id}" already exists`);
       }
-      const doc = createEmptyDoc(id, title, normalizeDirection(dirRaw));
+      const doc = createEmptyDoc(id, title, normalizeDirection(dirRaw), {
+        role: normalizeRole(roleRaw),
+        for: forId,
+      });
       saveDoc(dgDir, doc);
       process.stdout.write(`${formatCounts(doc)}\n`);
       return 0;
@@ -101,9 +123,8 @@ export async function runCli(argv: string[]): Promise<number> {
 
     case 'import': {
       const expect = parseExpect(takeFlag(args, '--expect'), false);
-      const shouldRender = takeBoolFlag(args, '--render');
       const id = args[0];
-      if (!id) throw new DgError('bad_input', 'dg: usage: dg import <id> [--expect N] [--render]');
+      if (!id) throw new DgError('bad_input', 'dg: usage: dg import <id> [--expect N]');
 
       let raw: unknown;
       try {
@@ -127,26 +148,19 @@ export async function runCli(argv: string[]): Promise<number> {
       }
 
       const doc = coerceImportDoc(raw, id, nextVersion);
-      const styles = loadStyles();
-      const resolved = resolveStyles(doc, styles);
+      const resolved = resolveStyles(doc, loadStyles());
       saveDoc(dgDir, doc, existing ? { expectVersion: expect } : undefined);
       printWarnings(resolved.warnings);
       process.stdout.write(`${formatCounts(doc)}\n`);
-
-      if (shouldRender) {
-        const rendered = await renderDiagramHtml(dgDir, doc, styles);
-        process.stdout.write(`::preview{file="${rendered.previewPath}"}\n`);
-      }
       return 0;
     }
 
     case 'apply': {
       const expect = parseExpect(takeFlag(args, '--expect'), true)!;
       const opsFlag = takeFlag(args, '--ops');
-      const shouldRender = takeBoolFlag(args, '--render');
       const id = args[0];
       if (!id || opsFlag === undefined) {
-        throw new DgError('bad_input', 'dg: usage: dg apply <id> --expect N --ops <text|-> [--render]');
+        throw new DgError('bad_input', 'dg: usage: dg apply <id> --expect N --ops <text|->');
       }
       const opsText = opsFlag === '-' ? readStdin() : opsFlag;
       const doc = loadDoc(dgDir, id);
@@ -158,61 +172,31 @@ export async function runCli(argv: string[]): Promise<number> {
       saveDoc(dgDir, result.doc, { expectVersion: expect });
       clearDraft(dgDir, id, expect);
       process.stdout.write(`${formatDelta(result.doc, result.changes)}\n`);
-
-      if (shouldRender) {
-        const styles = loadStyles();
-        const rendered = await renderDiagramHtml(dgDir, result.doc, styles);
-        printWarnings(rendered.warnings);
-        process.stdout.write(`::preview{file="${rendered.previewPath}"}\n`);
-      }
       return 0;
     }
 
     case 'decisions': {
       const expect = parseExpect(takeFlag(args, '--expect'), true)!;
-      const shouldRender = takeBoolFlag(args, '--render');
       const id = args[0];
-      if (!id) throw new DgError('bad_input', 'dg: usage: dg decisions <id> --expect N [--render]');
-
+      if (!id) throw new DgError('bad_input', 'dg: usage: dg decisions <id> --expect N');
       const doc = loadDoc(dgDir, id);
       if (doc.version !== expect) {
         throw new DgError('stale', `dg: stale: expected @${expect}, the file is at @${doc.version}`);
       }
-
       let raw: unknown;
       try {
         raw = JSON.parse(readStdin());
       } catch (err) {
         throw new DgError('bad_input', `dg: invalid JSON: ${(err as Error).message}`);
       }
-
       const decisions = coerceDecisions(raw);
       validateDecisions(doc, decisions);
       const updated = cloneDoc(doc);
       updated.version = doc.version + 1;
       if (decisions.length > 0) updated.decisions = decisions;
       else delete updated.decisions;
-
       saveDoc(dgDir, updated, { expectVersion: expect });
       process.stdout.write(`${formatDecisionsSummary(updated)}\n`);
-
-      if (shouldRender) {
-        const styles = loadStyles();
-        const rendered = await renderDiagramHtml(dgDir, updated, styles);
-        printWarnings(rendered.warnings);
-        process.stdout.write(`::preview{file="${rendered.previewPath}"}\n`);
-      }
-      return 0;
-    }
-
-    case 'render': {
-      const id = args[0];
-      if (!id) throw new DgError('bad_input', 'dg: usage: dg render <id>');
-      const doc = loadDoc(dgDir, id);
-      const styles = loadStyles();
-      const rendered = await renderDiagramHtml(dgDir, doc, styles);
-      printWarnings(rendered.warnings);
-      process.stdout.write(`::preview{file="${rendered.previewPath}"}\n`);
       return 0;
     }
 
@@ -230,15 +214,13 @@ export async function runCli(argv: string[]): Promise<number> {
       const id = args[0];
       if (!id) throw new DgError('bad_input', 'dg: usage: dg check <id>');
       const doc = loadDoc(dgDir, id);
-      const styles = loadStyles();
-      const resolved = resolveStyles(doc, styles);
+      const resolved = resolveStyles(doc, loadStyles());
       process.stdout.write(`${formatCheck(doc, resolved.warnings)}\n`);
       return 0;
     }
 
     case 'msg': {
-      const raw = readStdin();
-      const parsed = parseWireMessage(raw);
+      const parsed = parseWireMessage(readStdin());
       const doc = loadDoc(dgDir, parsed.id);
       const staleNote =
         doc.version !== parsed.version
@@ -252,7 +234,6 @@ export async function runCli(argv: string[]): Promise<number> {
         process.stdout.write(`${lines.join('\n')}\n`);
         return 0;
       }
-
       if (parsed.verb === 'change') {
         const lines = [
           `change ${parsed.id}@${parsed.version}`,
@@ -264,7 +245,6 @@ export async function runCli(argv: string[]): Promise<number> {
         process.stdout.write(`${lines.join('\n')}\n`);
         return 0;
       }
-
       if (parsed.verb === 'quiz') {
         const lines = [`quiz ${parsed.id}@${parsed.version}`];
         if (staleNote) lines.push(staleNote);
@@ -272,7 +252,6 @@ export async function runCli(argv: string[]): Promise<number> {
         process.stdout.write(`${lines.join('\n')}\n`);
         return 0;
       }
-
       if (parsed.verb === 'apply') {
         if (doc.version !== parsed.version) {
           throw new DgError(
@@ -282,21 +261,11 @@ export async function runCli(argv: string[]): Promise<number> {
         }
         const ops = parseOps(parsed.opsText);
         const result = applyOps(doc, ops);
-        saveDoc(dgDir, result.doc, {
-          expectVersion: parsed.version,
-          staleMessage: (actual) =>
-            `dg: stale: edits were made against @${parsed.version}, the file is at @${actual}`,
-        });
+        saveDoc(dgDir, result.doc, { expectVersion: parsed.version });
         clearDraft(dgDir, parsed.id, parsed.version);
-        const styles = loadStyles();
-        const rendered = await renderDiagramHtml(dgDir, result.doc, styles);
-        printWarnings(rendered.warnings);
         process.stdout.write(`${formatDelta(result.doc, result.changes)}\n`);
-        process.stdout.write(`::preview{file="${rendered.previewPath}"}\n`);
         return 0;
       }
-
-      // decide
       if (doc.version !== parsed.version) {
         throw new DgError(
           'stale',
@@ -312,11 +281,7 @@ export async function runCli(argv: string[]): Promise<number> {
         const result = applyOps(doc, ops);
         saveDoc(dgDir, result.doc, { expectVersion: parsed.version });
         clearDraft(dgDir, parsed.id, parsed.version);
-        const styles = loadStyles();
-        const rendered = await renderDiagramHtml(dgDir, result.doc, styles);
-        printWarnings(rendered.warnings);
         lines.push(formatDelta(result.doc, result.changes));
-        lines.push(`::preview{file="${rendered.previewPath}"}`);
       }
       process.stdout.write(`${lines.join('\n')}\n`);
       return 0;

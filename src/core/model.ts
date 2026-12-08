@@ -1,5 +1,5 @@
 import { DgError } from './types.ts';
-import type { Direction, Doc, Edge, Group, Node } from './types.ts';
+import type { DiagramRole, Direction, Doc, Edge, Group, Node } from './types.ts';
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -68,20 +68,36 @@ export function normalizeDirection(raw: string | undefined): Direction {
   throw new DgError('bad_input', `invalid direction "${raw}" (expected RIGHT or DOWN)`);
 }
 
-export function createEmptyDoc(id: string, title: string, direction: Direction = 'RIGHT'): Doc {
+export function normalizeRole(raw: string | undefined): DiagramRole | undefined {
+  if (!raw) return undefined;
+  const lower = raw.toLowerCase();
+  if (lower === 'architecture' || lower === 'tests') return lower;
+  throw new DgError('bad_input', `invalid role "${raw}" (expected "architecture" or "tests")`);
+}
+
+export function createEmptyDoc(
+  id: string,
+  title: string,
+  direction: Direction = 'RIGHT',
+  options?: { role?: DiagramRole; for?: string },
+): Doc {
   assertValidId(id, 'diagram id');
   if (!title.trim()) {
     throw new DgError('bad_input', 'title cannot be empty');
   }
-  return {
+  const doc: Doc = {
     id,
     title,
     version: 1,
     direction,
+    ...(options?.role && options.role !== 'architecture' ? { role: options.role } : {}),
+    ...(options?.for ? { for: options.for } : {}),
     groups: [],
     nodes: [],
     edges: [],
   };
+  validateDoc(doc);
+  return doc;
 }
 
 /**
@@ -99,12 +115,7 @@ export function wouldCycleGroup(groups: Group[], groupId: string, candidateParen
 }
 
 /**
- * Validates structural invariants of a Doc:
- * - valid diagram id, non-empty title, valid direction, positive version
- * - unique valid ids across groups, nodes, and edges (single id space)
- * - all group parents, node groups, and edge endpoints exist
- * - no cycles in group parent pointers
- * - decision structural limits (count, option count, anchor existence)
+ * Validates structural invariants of a Doc.
  */
 export function validateDoc(doc: Doc): void {
   assertValidId(doc.id, 'diagram id');
@@ -112,6 +123,13 @@ export function validateDoc(doc: Doc): void {
     throw new DgError('bad_input', 'diagram title must be a non-empty string');
   }
   normalizeDirection(doc.direction);
+  normalizeRole(doc.role);
+  if (doc.for !== undefined) {
+    assertValidId(doc.for, 'for diagram id');
+    if (doc.for === doc.id) {
+      throw new DgError('bad_input', `diagram "${doc.id}" cannot set "for" to itself`);
+    }
+  }
   if (!Number.isInteger(doc.version) || doc.version < 1) {
     throw new DgError('bad_input', `invalid version ${String(doc.version)}`);
   }
@@ -211,6 +229,8 @@ export function coerceImportDoc(raw: unknown, targetId: string, targetVersion: n
   const obj = raw as Record<string, unknown>;
   const title = typeof obj.title === 'string' ? obj.title : '';
   const direction = normalizeDirection(typeof obj.direction === 'string' ? obj.direction : undefined);
+  const role = normalizeRole(typeof obj.role === 'string' ? obj.role : undefined);
+  const pairedFor = typeof obj.for === 'string' && obj.for.trim() ? obj.for.trim() : undefined;
 
   const groups: Group[] = Array.isArray(obj.groups)
     ? obj.groups.map((g) => {
@@ -231,6 +251,10 @@ export function coerceImportDoc(raw: unknown, targetId: string, targetVersion: n
         if (typeof r.kind === 'string' && r.kind) out.kind = r.kind;
         if (typeof r.note === 'string' && r.note) out.note = r.note;
         if (typeof r.src === 'string' && r.src) out.src = r.src;
+        if (Array.isArray(r.tests)) {
+          const tests = r.tests.map(String).filter((s) => s.trim().length > 0);
+          if (tests.length > 0) out.tests = tests;
+        }
         return out;
       })
     : [];
@@ -255,6 +279,8 @@ export function coerceImportDoc(raw: unknown, targetId: string, targetVersion: n
     title,
     version: targetVersion,
     direction,
+    ...(role && role !== 'architecture' ? { role } : {}),
+    ...(pairedFor ? { for: pairedFor } : {}),
     groups,
     nodes,
     edges,

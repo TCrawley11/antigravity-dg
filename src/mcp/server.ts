@@ -88,7 +88,7 @@ export function createDgMcpServer(options?: {
   stylesPath?: string;
   widgetHtmlPath?: string;
 }): McpServer {
-  const server = new McpServer({ name: 'antigravity-dg', version: '0.1.0' });
+  const server = new McpServer({ name: 'antigravity-dg', version: '0.2.0' });
 
   const getDefaultWorkspace =
     options?.getDefaultWorkspace ??
@@ -164,11 +164,13 @@ export function createDgMcpServer(options?: {
     {
       title: 'New Diagram',
       description:
-        'Create empty v1 .dg/<id>.dg.json. Ids: 1-64 [A-Za-z0-9_-], never root. Direction RIGHT (default) or DOWN. Use for bare decision cards.',
+        'Create empty v1 .dg/<id>.dg.json. Ids: 1-64 [A-Za-z0-9_-], never root. Role "architecture" (default) or "tests" (set for="<arch-id>" to pair tab).',
       inputSchema: {
         id: z.string().describe('Diagram id'),
         title: z.string().describe('Short diagram title'),
         direction: z.enum(['RIGHT', 'DOWN']).optional().describe('Layout direction (default RIGHT)'),
+        role: z.enum(['architecture', 'tests']).optional().describe('Tab role: architecture (default) or tests'),
+        for: z.string().optional().describe('Paired architecture diagram id when role="tests"'),
         workspace: z.string().optional().describe('Absolute repo root'),
       },
     },
@@ -180,10 +182,10 @@ export function createDgMcpServer(options?: {
     {
       title: 'Import Diagram',
       description:
-        'Create v1 or replace vN (pass expect=N) from full doc JSON (closes open decisions; warns on unknown kinds with hints). Code nodes need src path:line. Call dg_studio after.',
+        'Create v1 or replace vN (expect=N) from doc JSON {title,role?,for?,direction?,groups?,nodes,edges}. Keep test nodes OUT of architecture diagrams: put them in role="tests" with for="<arch-id>". Code nodes need src path:line. Call dg_studio after.',
       inputSchema: {
         id: z.string().describe('Diagram id'),
-        doc: z.record(z.string(), z.unknown()).describe('Full diagram JSON {title,direction?,groups?,nodes,edges}'),
+        doc: z.record(z.string(), z.unknown()).describe('Full diagram JSON {title,role?,for?,direction?,groups?,nodes,edges}'),
         expect: z.number().int().min(1).optional().describe('Required when replacing existing vN'),
         workspace: z.string().optional().describe('Absolute repo root'),
       },

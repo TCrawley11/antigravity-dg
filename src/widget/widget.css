@@ -1,4 +1,4 @@
-/* Dark-first defaults overridden live by Antigravity MCP App host style variables. */
+/* Antigravity-native dark-first Diagram Studio styling. */
 :root {
   color-scheme: dark light;
 }
@@ -11,6 +11,7 @@ html,
 body {
   margin: 0;
   padding: 0;
+  height: 100%;
   background: var(--color-background-primary, #0d1117);
   color: var(--color-text-primary, #e6edf3);
   font: 13px/1.4 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
@@ -19,7 +20,7 @@ body {
 .dg {
   --bg: var(--color-background-primary, #0d1117);
   --surface: var(--color-background-secondary, #161b22);
-  --surface-alt: var(--color-background-tertiary, #1c2128);
+  --surface-alt: var(--color-background-tertiary, #1c222b);
   --fg: var(--color-text-primary, #e6edf3);
   --muted: var(--color-text-secondary, #8b949e);
   --line: var(--color-border-primary, #30363d);
@@ -31,16 +32,15 @@ body {
 
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
   background: var(--bg);
   color: var(--fg);
 }
 
 .dg.dg-inline {
-  min-height: 0;
-  padding: 6px 2px;
+  height: auto;
+  overflow: visible;
   background: transparent;
 }
 
@@ -59,6 +59,7 @@ body {
 .dg button {
   cursor: pointer;
   white-space: nowrap;
+  transition: border-color 0.12s, background-color 0.12s;
 }
 
 .dg button:hover:not(:disabled) {
@@ -66,20 +67,19 @@ body {
 }
 
 .dg button:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: default;
 }
 
 .dg button.primary {
   border-color: var(--acc);
-  background: color-mix(in srgb, var(--acc) 16%, var(--surface));
-  color: var(--fg);
+  background: color-mix(in srgb, var(--acc) 18%, var(--surface));
   font-weight: 500;
 }
 
 .dg button.on {
   border-color: var(--acc);
-  background: color-mix(in srgb, var(--acc) 18%, var(--surface));
+  background: color-mix(in srgb, var(--acc) 16%, var(--surface));
 }
 
 .dg input,
@@ -95,32 +95,112 @@ body {
   outline-offset: 0;
 }
 
-/* Header */
-.dg-head {
+/* Tab Bar */
+.dg-tabs {
   display: flex;
-  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 2px;
+  padding: 6px 10px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: none;
+}
+
+.dg-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.dg-tab {
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.dg-title {
-  font-weight: 600;
-  font-size: 14px;
-}
-
-.dg-version {
+  padding: 6px 11px 7px;
+  border: 1px solid transparent;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
   color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.dg-tab:hover {
+  color: var(--fg);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+
+.dg-tab.active {
+  color: var(--fg);
+  background: var(--bg);
+  border-color: var(--line);
+  border-bottom-color: var(--acc);
+}
+
+.dg-tab-role {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--good) 18%, transparent);
+  color: var(--good);
+  border: 1px solid color-mix(in srgb, var(--good) 45%, transparent);
+}
+
+.dg-tab-ver {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dg-tab-dec {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--acc);
+  color: var(--bg);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Slim Action Toolbar */
+.dg-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+  flex: none;
+  flex-wrap: wrap;
 }
 
 .dg-spacer {
   flex: 1;
 }
 
-.dg-switcher {
-  max-width: 220px;
+.dg-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.dg-zoom-group button {
+  padding: 3px 7px;
   font-size: 12px;
+}
+
+.dg-zoom-pct {
+  min-width: 48px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 .dg-pill {
@@ -135,327 +215,32 @@ body {
 }
 
 .dg-pill.synced {
-  border-color: color-mix(in srgb, var(--good) 55%, var(--line));
+  border-color: color-mix(in srgb, var(--good) 50%, var(--line));
   color: var(--good);
 }
 
 .dg-pill.diff {
   border-color: color-mix(in srgb, var(--acc) 55%, var(--line));
   color: var(--acc);
-  cursor: pointer;
 }
 
-/* Studio layout: canvas + drawer */
-.dg-workspace {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1;
-  min-height: 0;
+.dg-pill.tests-link {
+  border-color: color-mix(in srgb, var(--good) 55%, var(--line));
+  color: var(--good);
 }
 
-.dg-canvas {
-  position: relative;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  min-height: 220px;
-  flex: 1 1 320px;
-  touch-action: none;
-}
-
-.dg-inline .dg-canvas {
-  flex: 0 0 auto;
-  min-height: 160px;
-}
-
-.dg-canvas.panning {
-  cursor: grabbing;
-}
-
-.dg-svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  user-select: none;
-}
-
-.dg-inline .dg-svg {
-  height: auto;
-}
-
-.dg-hbar {
-  position: absolute;
-  left: 6px;
-  right: 6px;
-  bottom: 4px;
-  height: 8px;
-  border-radius: 4px;
-}
-
-.dg-hthumb {
-  position: absolute;
-  top: 1px;
-  height: 6px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--fg) 30%, transparent);
-}
-
-/* SVG Elements */
-.dg-svg .group > rect {
-  fill: color-mix(in srgb, var(--fg) 3%, transparent);
-  stroke: var(--line);
-}
-
-.dg-svg .group > text {
-  fill: var(--muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.dg-svg .node {
-  --c: var(--muted);
-  opacity: var(--fade, 1);
-}
-
-.dg-svg .node .shape {
-  fill: color-mix(in srgb, var(--c) 15%, var(--surface));
-  stroke: var(--c);
-  stroke-width: 1.5;
-}
-
-.dg-svg .node .shape-inner,
-.dg-svg .node .shape-rim {
-  fill: none;
-  stroke: var(--c);
-  stroke-width: 1.2;
-}
-
-.dg-svg .node .icon {
-  fill: none;
-  stroke: var(--c);
-  stroke-width: 1.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.dg-svg .node text {
-  fill: var(--fg);
-  font-size: 13px;
-  dominant-baseline: central;
-  text-anchor: middle;
-}
-
-.dg-svg .node text.tag {
-  fill: var(--c);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-anchor: start;
-}
-
-.dg-svg .dg-src-dot {
-  fill: var(--acc);
-  opacity: 0.8;
-}
-
-.dg-svg .b-dashed .shape,
-.dg-svg .shape.b-dashed {
-  stroke-dasharray: 5 4;
-}
-
-.dg-svg .shape.b-dotted {
-  stroke-dasharray: 1.5 3.5;
-  stroke-linecap: round;
-}
-
-.dg-svg .dg-untested circle {
-  fill: #f0883e;
-  stroke: var(--surface);
-  stroke-width: 1.5;
-}
-
-.dg-svg .dg-untested text {
-  fill: #0d1117;
-  font-size: 9px;
-  font-weight: 800;
-  text-anchor: middle;
-  dominant-baseline: central;
-}
-
-.dg-svg .edge path {
-  fill: none;
-  stroke: var(--ec, var(--muted));
-  stroke-width: 1.3;
-}
-
-.dg-svg .edge.b-dashed path:not(.hit) {
-  stroke-dasharray: 6 4;
-}
-
-.dg-svg .edge.b-dotted path:not(.hit) {
-  stroke-dasharray: 1.5 4;
-  stroke-linecap: round;
-  stroke-width: 1.8;
-}
-
-.dg-svg .edge .hit {
-  stroke: transparent;
-  stroke-width: 12;
-}
-
-.dg-svg .edge .label-bg {
-  fill: var(--surface);
-}
-
-.dg-svg .edge text {
-  fill: var(--muted);
-  font-size: 11px;
-  dominant-baseline: central;
-  text-anchor: middle;
-}
-
-.dg-svg .arrow {
-  fill: var(--muted);
-}
-
-.dg-svg .arrow-open {
-  fill: none;
-  stroke: var(--muted);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.dg-svg [data-id] {
-  cursor: pointer;
-}
-
-.dg-svg .selected > rect:first-child,
-.dg-svg .selected .shape {
-  stroke: var(--acc);
-  stroke-width: 2.3;
-}
-
-.dg-svg .edge.selected path:not(.hit) {
-  stroke: var(--acc);
-  stroke-width: 2.3;
-}
-
-.dg-svg .pending-add .shape,
-.dg-svg .pending-add > rect:first-child,
-.dg-svg .edge.pending-add path:not(.hit) {
-  stroke: var(--acc);
-  stroke-dasharray: 5 3;
-}
-
-.dg-svg .pending-mod .shape,
-.dg-svg .pending-mod > rect:first-child {
-  stroke: var(--acc);
-}
-
-.dg-svg .pending-del {
-  opacity: 0.35;
-}
-
-.dg-svg .pending-del .shape,
-.dg-svg .pending-del > rect:first-child,
-.dg-svg .edge.pending-del path:not(.hit) {
-  stroke: var(--bad);
-  stroke-dasharray: 3 3;
-}
-
-.dg-svg .diff-add .shape,
-.dg-svg .diff-add > rect:first-child,
-.dg-svg .edge.diff-add path:not(.hit) {
-  stroke: var(--good);
-  stroke-width: 2.3;
-}
-
-.dg-svg .diff-mod .shape,
-.dg-svg .diff-mod > rect:first-child,
-.dg-svg .edge.diff-mod path:not(.hit) {
-  stroke: var(--acc);
-  stroke-width: 2.2;
-}
-
-.dg-svg .pending-strip {
-  fill: var(--muted);
-  font-size: 11px;
-}
-
-.dg-svg .box-select {
-  fill: color-mix(in srgb, var(--acc) 12%, transparent);
-  stroke: var(--acc);
-  stroke-dasharray: 3 2;
-}
-
-.dg-svg .recall text {
-  fill: var(--muted);
-}
-
-.dg-svg .recall-correct .shape {
-  stroke: var(--good);
-  stroke-width: 2.2;
-}
-
-.dg-svg .recall-close .shape {
-  stroke: var(--warn);
-  stroke-width: 2.2;
-}
-
-.dg-svg .recall-wrong .shape {
-  stroke: var(--bad);
-  stroke-width: 2.2;
-}
-
-.dg-svg.dim [data-id]:not(.anchor),
-.dg-svg.dim .dg-badge:not(.on) {
-  opacity: 0.28;
-}
-
-.dg-svg .anchor .shape,
-.dg-svg .anchor > rect:first-child,
-.dg-svg .edge.anchor path:not(.hit) {
-  stroke: var(--acc);
-  stroke-width: 2.2;
-}
-
-.dg-svg .dg-badge {
-  cursor: pointer;
-}
-
-.dg-svg .dg-badge circle {
-  fill: var(--acc);
-  stroke: var(--bg);
-  stroke-width: 1.5;
-}
-
-.dg-svg .dg-badge text {
-  pointer-events: none;
-  fill: var(--bg);
-  font-size: 11px;
-  font-weight: 700;
-  text-anchor: middle;
-  dominant-baseline: central;
-}
-
-.dg-svg.kfocus .node:not(.kon),
-.dg-svg.kfocus .edge:not(.kon) {
-  opacity: 0.16;
-}
-
-.dg-svg .node,
-.dg-svg .edge {
-  transition: opacity 0.14s;
-}
-
-/* Legend */
+/* Legend Strip */
 .dg-legend {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+}
+
+.dg-legend::-webkit-scrollbar {
+  display: none;
 }
 
 .dg-key {
@@ -464,21 +249,21 @@ body {
   gap: 5px;
   padding: 2px 8px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11.5px;
   --c: var(--muted);
 }
 
 .dg-key .sw {
-  width: 14px;
-  height: 9px;
+  width: 12px;
+  height: 8px;
   border: 1.5px solid var(--c);
-  background: color-mix(in srgb, var(--c) 22%, transparent);
-  border-radius: 3px;
+  background: color-mix(in srgb, var(--c) 24%, transparent);
+  border-radius: 2.5px;
 }
 
 .dg-key .sw-edge {
   height: 0;
-  width: 16px;
+  width: 14px;
   border: 0;
   border-top: 2px solid var(--ec, var(--muted));
   background: none;
@@ -502,13 +287,433 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Panels & Inspector */
-.dg-panel {
+/* Main Stage (Full-bleed Canvas + Collapsible Drawer) */
+.dg-stage {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
+.dg-inline .dg-stage {
+  display: block;
+  overflow: visible;
+}
+
+.dg-canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 200px;
+  overflow: hidden;
+  background-color: var(--bg);
+  background-image: radial-gradient(color-mix(in srgb, var(--fg) 10%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.dg-inline .dg-canvas {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.dg-canvas.panning {
+  cursor: grabbing;
+}
+
+.dg-canvas.space-pan {
+  cursor: grab;
+}
+
+.dg-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+
+.dg-inline .dg-svg {
+  height: auto;
+}
+
+/* Minimap */
+.dg-minimap {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 35%);
+  cursor: crosshair;
+  z-index: 6;
+}
+
+.dg-minimap svg {
+  display: block;
+}
+
+.dg-minimap .mini-group {
+  fill: color-mix(in srgb, var(--fg) 5%, transparent);
+  stroke: var(--line);
+  stroke-width: 0.8;
+}
+
+.dg-minimap .mini-view {
+  fill: color-mix(in srgb, var(--acc) 16%, transparent);
+  stroke: var(--acc);
+  stroke-width: 1.3;
+}
+
+/* SVG Diagram Elements */
+.dg-svg .group .group-box {
+  fill: color-mix(in srgb, var(--surface) 72%, var(--bg));
+  stroke: color-mix(in srgb, var(--line) 95%, transparent);
+  stroke-width: 1.2;
+}
+
+.dg-svg .group .group-head-line {
+  stroke: color-mix(in srgb, var(--line) 55%, transparent);
+  stroke-width: 1;
+}
+
+.dg-svg .group > text {
+  fill: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.dg-svg .node {
+  --c: var(--muted);
+  opacity: var(--fade, 1);
+}
+
+.dg-svg .node .shape {
+  fill: color-mix(in srgb, var(--c) 14%, var(--surface));
+  stroke: color-mix(in srgb, var(--c) 88%, var(--fg));
+  stroke-width: 1.5;
+  transition: stroke-width 0.12s, filter 0.12s;
+}
+
+.dg-svg .node:hover .shape {
+  stroke-width: 2;
+  filter: drop-shadow(0 2px 6px rgb(0 0 0 / 35%));
+}
+
+.dg-svg .node .shape-inner,
+.dg-svg .node .shape-rim {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 1.2;
+}
+
+.dg-svg .node .icon {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dg-svg .node text {
+  fill: var(--fg);
+  font-size: 13.5px;
+  font-weight: 500;
+  dominant-baseline: central;
+  text-anchor: middle;
+}
+
+.dg-svg .node text.tag {
+  fill: var(--c);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-anchor: start;
+}
+
+.dg-svg .dg-src-dot {
+  fill: var(--acc);
+  opacity: 0.85;
+}
+
+.dg-svg .b-dashed .shape,
+.dg-svg .shape.b-dashed {
+  stroke-dasharray: 5 4;
+}
+
+.dg-svg .shape.b-dotted {
+  stroke-dasharray: 1.5 3.5;
+  stroke-linecap: round;
+}
+
+.dg-svg .dg-untested circle {
+  fill: #f0883e;
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+
+.dg-svg .dg-untested text {
+  fill: #0d1117;
+  font-size: 9.5px;
+  font-weight: 800;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.dg-svg .dg-tested circle {
+  fill: #238636;
+  stroke: var(--bg);
+  stroke-width: 1.4;
+}
+
+.dg-svg .dg-tested .check {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dg-svg .edge .wire {
+  fill: none;
+  stroke: var(--ec, color-mix(in srgb, var(--muted) 80%, var(--fg)));
+  stroke-width: 1.5;
+  transition: opacity 0.14s, stroke-width 0.14s;
+}
+
+.dg-svg .edge.b-dashed .wire {
+  stroke-dasharray: 6 4;
+}
+
+.dg-svg .edge.b-dotted .wire {
+  stroke-dasharray: 2 4;
+  stroke-linecap: round;
+  stroke-width: 1.8;
+}
+
+.dg-svg .edge .hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+}
+
+.dg-svg .edge.ehot .wire {
+  stroke: var(--acc);
+  stroke-width: 2.2;
+}
+
+.dg-svg .edge.edim {
+  opacity: 0.22;
+}
+
+.dg-svg .edge .label-bg {
+  fill: var(--bg);
+  stroke: color-mix(in srgb, var(--line) 70%, transparent);
+  stroke-width: 0.8;
+}
+
+.dg-svg .edge text {
+  fill: color-mix(in srgb, var(--fg) 82%, var(--muted));
+  font-size: 11px;
+  dominant-baseline: central;
+  text-anchor: middle;
+}
+
+.dg-svg .arrow {
+  fill: color-mix(in srgb, var(--muted) 85%, var(--fg));
+}
+
+.dg-svg .arrow-open {
+  fill: none;
+  stroke: color-mix(in srgb, var(--muted) 85%, var(--fg));
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dg-svg .arrow-hot {
+  fill: var(--acc);
+}
+
+.dg-svg [data-id] {
+  cursor: pointer;
+}
+
+.dg-svg .selected > .group-box,
+.dg-svg .selected .shape {
+  stroke: var(--acc);
+  stroke-width: 2.4;
+}
+
+.dg-svg .edge.selected .wire {
+  stroke: var(--acc);
+  stroke-width: 2.4;
+}
+
+.dg-svg .pending-add .shape,
+.dg-svg .pending-add > .group-box,
+.dg-svg .edge.pending-add .wire {
+  stroke: var(--acc);
+  stroke-dasharray: 5 3;
+}
+
+.dg-svg .pending-mod .shape,
+.dg-svg .pending-mod > .group-box {
+  stroke: var(--acc);
+}
+
+.dg-svg .pending-del {
+  opacity: 0.35;
+}
+
+.dg-svg .pending-del .shape,
+.dg-svg .pending-del > .group-box,
+.dg-svg .edge.pending-del .wire {
+  stroke: var(--bad);
+  stroke-dasharray: 3 3;
+}
+
+.dg-svg .diff-add .shape,
+.dg-svg .diff-add > .group-box,
+.dg-svg .edge.diff-add .wire {
+  stroke: var(--good);
+  stroke-width: 2.4;
+}
+
+.dg-svg .diff-mod .shape,
+.dg-svg .diff-mod > .group-box,
+.dg-svg .edge.diff-mod .wire {
+  stroke: var(--acc);
+  stroke-width: 2.3;
+}
+
+.dg-svg .pending-strip {
+  fill: var(--muted);
+  font-size: 11px;
+}
+
+.dg-svg .box-select {
+  fill: color-mix(in srgb, var(--acc) 12%, transparent);
+  stroke: var(--acc);
+  stroke-dasharray: 3 2;
+}
+
+.dg-svg .recall text {
+  fill: var(--muted);
+}
+
+.dg-svg .recall-correct .shape {
+  stroke: var(--good);
+  stroke-width: 2.3;
+}
+
+.dg-svg .recall-close .shape {
+  stroke: var(--warn);
+  stroke-width: 2.3;
+}
+
+.dg-svg .recall-wrong .shape {
+  stroke: var(--bad);
+  stroke-width: 2.3;
+}
+
+.dg-svg.dim [data-id]:not(.anchor),
+.dg-svg.dim .dg-badge:not(.on) {
+  opacity: 0.25;
+}
+
+.dg-svg .anchor .shape,
+.dg-svg .anchor > .group-box,
+.dg-svg .edge.anchor .wire {
+  stroke: var(--acc);
+  stroke-width: 2.3;
+}
+
+.dg-svg .dg-badge {
+  cursor: pointer;
+}
+
+.dg-svg .dg-badge circle {
+  fill: var(--acc);
+  stroke: var(--bg);
+  stroke-width: 1.6;
+}
+
+.dg-svg .dg-badge text {
+  pointer-events: none;
+  fill: var(--bg);
+  font-size: 11px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.dg-svg.kfocus .node:not(.kon),
+.dg-svg.kfocus .edge:not(.kon) {
+  opacity: 0.15;
+}
+
+/* Collapsible Right Drawer */
+.dg-drawer {
+  width: 330px;
+  max-width: 85vw;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  z-index: 8;
+}
+
+.dg-drawer[hidden] {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .dg-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    box-shadow: -8px 0 24px rgb(0 0 0 / 45%);
+  }
+}
+
+.dg-drawer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+  flex: none;
+}
+
+.dg-drawer-body {
+  padding: 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+
+.dg-inline .dg-drawer {
+  position: static;
+  width: 100%;
+  max-width: none;
+  border-left: 0;
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+
+/* Drawer Cards */
 .dg-row {
   display: flex;
   flex-wrap: wrap;
@@ -517,7 +722,7 @@ body {
 }
 
 .dg-row > input.grow {
-  flex: 1 1 180px;
+  flex: 1 1 140px;
 }
 
 .dg-label {
@@ -525,63 +730,50 @@ body {
   font-size: 12px;
 }
 
-.dg-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.dg-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  border-radius: 999px;
-  padding: 1px 8px;
-  font-size: 12px;
-}
-
-.dg-src-btn {
-  padding: 1px 7px;
-  font-size: 11px;
-  font-family: var(--font-mono);
-  color: var(--acc);
-  border-color: color-mix(in srgb, var(--acc) 45%, var(--line));
-}
-
 .dg-card {
   border: 1px solid var(--line);
   border-radius: 8px;
-  padding: 8px 10px;
-  background: var(--surface);
+  padding: 9px 10px;
+  background: var(--bg);
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.dg-src-btn {
+  padding: 2px 8px;
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  color: var(--acc);
+  border-color: color-mix(in srgb, var(--acc) 45%, var(--line));
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 .dg-pending {
   border: 1px dashed var(--acc);
   border-radius: 8px;
   padding: 8px 10px;
-  background: color-mix(in srgb, var(--acc) 6%, var(--surface));
+  background: color-mix(in srgb, var(--acc) 7%, var(--bg));
 }
 
 .dg-pending ol {
-  margin: 4px 0 0;
-  padding-left: 20px;
+  margin: 5px 0 0;
+  padding-left: 18px;
 }
 
 .dg-pending li {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 
 /* Decisions */
 .dg-dec {
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--surface);
+  background: var(--bg);
 }
 
 .dg-dec.hot {
@@ -593,7 +785,7 @@ body {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 10px;
+  padding: 7px 9px;
   border: 0;
   background: transparent;
   text-align: left;
@@ -616,14 +808,14 @@ body {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 0 10px 8px 34px;
+  padding: 0 8px 8px 28px;
 }
 
 .dg-opt {
   display: flex;
   align-items: baseline;
   gap: 7px;
-  padding: 4px 7px;
+  padding: 4px 6px;
   border-radius: 6px;
   cursor: pointer;
 }
@@ -656,31 +848,74 @@ body {
 }
 
 .dg-why {
-  margin: 0 0 4px 28px;
+  margin: 0 0 4px 24px;
   font-size: 12px;
   color: var(--muted);
+}
+
+.dg .dg-why-btn {
+  border: 0;
+  background: transparent;
+  padding: 0 4px;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-decoration: underline dotted;
+}
+
+.dg .dg-why-btn:hover {
+  color: var(--acc);
 }
 
 .dg-note {
   width: 100%;
   resize: vertical;
-  min-height: 36px;
-  max-height: 100px;
+  min-height: 44px;
+  max-height: 120px;
 }
 
-/* Tooltip & Status */
+/* Status Toast & Tooltip */
+.dg-status-bar {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  max-width: min(440px, calc(100% - 210px));
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(6px);
+  font-size: 11.5px;
+  color: var(--muted);
+  z-index: 5;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dg-status-bar.ok {
+  border-color: color-mix(in srgb, var(--good) 50%, var(--line));
+  color: var(--good);
+}
+
+.dg-status-bar.error {
+  border-color: color-mix(in srgb, var(--bad) 55%, var(--line));
+  color: var(--bad);
+}
+
 .dg-tip {
   position: fixed;
-  z-index: 20;
+  z-index: 30;
   max-width: 340px;
-  padding: 6px 9px;
+  padding: 7px 10px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--surface-alt);
   color: var(--fg);
   font-size: 12px;
   pointer-events: none;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 35%);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 45%);
 }
 
 .dg-tip .k {
@@ -692,32 +927,23 @@ body {
   font-size: 11px;
 }
 
-.dg-status {
-  min-height: 1.3em;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.dg-status.ok {
-  color: var(--good);
-}
-
-.dg-status.error {
-  color: var(--bad);
-}
-
 .dg-bare .dg-canvas,
 .dg-bare .dg-legend,
-.dg-bare .dg-view-controls {
+.dg-bare .dg-zoom-group {
   display: none;
+}
+
+.dg-bare .dg-drawer {
+  width: 100%;
+  max-width: none;
+  border-left: 0;
 }
 
 .dg-empty {
   display: grid;
   place-items: center;
-  padding: 36px 16px;
+  height: 100%;
+  padding: 36px 20px;
   text-align: center;
   color: var(--muted);
-  border: 1px dashed var(--line);
-  border-radius: 8px;
 }

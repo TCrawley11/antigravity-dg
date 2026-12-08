@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { coerceDecisions, collectDecideOps, previewDecide, validateDecisions } from '../core/decisions.ts';
 import {
@@ -9,10 +8,20 @@ import {
   formatShow,
   formatShowItems,
 } from '../core/format.ts';
-import { cloneDoc, coerceImportDoc, createEmptyDoc, findItem, itemKindOf, normalizeDirection } from '../core/model.ts';
+import {
+  MAX_RENDER_BYTES,
+  cloneDoc,
+  coerceImportDoc,
+  createEmptyDoc,
+  findItem,
+  itemKindOf,
+  normalizeDirection,
+  normalizeRole,
+} from '../core/model.ts';
 import { applyOps, parseOps } from '../core/ops.ts';
 import {
   clearDraft,
+  computeCoverage,
   diagramPath,
   listDiagrams,
   loadDoc,
@@ -68,10 +77,21 @@ export function createDgHandlers(ctx: HandlerContext): DgToolHandlers {
     dgDir: string,
     workspaceRoot: string,
     doc: Doc,
-    options: { diff?: VersionDiff; capForTrajectory: boolean },
+    options: { diff?: VersionDiff; capForTrajectory: boolean; enforceSizeCap?: boolean },
   ): Promise<DiagramPayload> {
+    if (options.enforceSizeCap) {
+      const docBytes = Buffer.byteLength(JSON.stringify(doc), 'utf8');
+      if (docBytes > MAX_RENDER_BYTES) {
+        throw new DgError(
+          'render_failed',
+          `dg: diagram "${doc.id}" is ${docBytes} bytes (limit ${MAX_RENDER_BYTES} bytes)`,
+        );
+      }
+    }
+
     const styles = resolveStyles(doc, stylesConfig());
     const layout = await computeLayout(doc, styles);
+    const coverage = computeCoverage(dgDir, doc, styles);
     const diff = options.diff ?? diffCache.get(diffKey(dgDir, doc.id, doc.version));
     const draft = loadDraft(dgDir, doc.id, doc.version);
     const diagrams = listDiagrams(dgDir);
@@ -82,6 +102,7 @@ export function createDgHandlers(ctx: HandlerContext): DgToolHandlers {
       doc,
       layout,
       styles,
+      ...(coverage ? { coverage } : {}),
       ...(diff ? { diff } : {}),
       draft,
       diagrams,
@@ -109,17 +130,13 @@ export function createDgHandlers(ctx: HandlerContext): DgToolHandlers {
     }
   }
 
-  function mostRecentDiagramId(dgDir: string): string | null {
-    if (!fs.existsSync(dgDir)) return null;
-    const files = fs
-      .readdirSync(dgDir)
-      .filter((f) => f.endsWith('.dg.json'))
-      .map((f) => {
-        const full = path.join(dgDir, f);
-        return { id: f.slice(0, -'.dg.json'.length), mtime: fs.statSync(full).mtimeMs };
-      })
-      .sort((a, b) => b.mtime - a.mtime);
-    return files[0]?.id ?? null;
+  function defaultDiagramId(dgDir: string): string | null {
+    const all = listDiagrams(dgDir);
+    if (all.length === 0) return null;
+    // Prefer the most recently modified architecture diagram over standalone tests tabs.
+    const arch = all.filter((d) => d.role !== 'tests').sort((a, b) => b.mtimeMs - a.mtimeMs);
+    if (arch[0]) return arch[0].id;
+    return [...all].sort((a, b) => b.mtimeMs - a.mtimeMs)[0]?.id ?? null;
   }
 
   function computeDecisionTags(doc: Doc): string[][] {
@@ -150,7 +167,10 @@ export function createDgHandlers(ctx: HandlerContext): DgToolHandlers {
         if (loadDocIfExists(dgDir, args.id)) {
           throw new DgError('bad_input', `dg: diagram "${args.id}" already exists`);
         }
-        const doc = createEmptyDoc(args.id, args.title, normalizeDirection(args.direction));
+        const doc = createEmptyDoc(args.id, args.title, normalizeDirection(args.direction), {
+          role: normalizeRole(args.role),
+          for: args.for,
+        });
         saveDoc(dgDir, doc);
         return { text: formatCounts(doc) };
       }),
@@ -331,7 +351,7 @@ export function createDgHandlers(ctx: HandlerContext): DgToolHandlers {
     dgStudio: (args) =>
       wrap(async () => {
         const { workspaceRoot, dgDir } = await resolvePaths(args.workspace);
-        const targetId = args.id ?? mostRecentDiagramId(dgDir);
+        const targetId = args.id ?? defaultDiagramId(dgDir);
         if (!targetId) {
           return {
             text: `No diagrams in ${dgDir} yet.`,

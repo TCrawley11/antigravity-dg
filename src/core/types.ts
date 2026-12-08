@@ -1,4 +1,5 @@
 export type Direction = 'RIGHT' | 'DOWN';
+export type DiagramRole = 'architecture' | 'tests';
 
 export interface Group {
   id: string;
@@ -13,6 +14,7 @@ export interface Node {
   kind?: string;
   note?: string;
   src?: string;
+  tests?: string[];
 }
 
 export interface Edge {
@@ -44,6 +46,8 @@ export interface Doc {
   title: string;
   version: number;
   direction: Direction;
+  role?: DiagramRole;
+  for?: string;
   groups: Group[];
   nodes: Node[];
   edges: Edge[];
@@ -139,6 +143,12 @@ export interface ResolvedStyles {
     edges: Record<string, string>;
   };
   warnings: string[];
+}
+
+export interface CoverageInfo {
+  pairedTestDiagramId?: string;
+  coveredNodes: Record<string, string[]>;
+  uncoveredNodeIds: string[];
 }
 
 export interface DecideAnswer {

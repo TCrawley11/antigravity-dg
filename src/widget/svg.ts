@@ -1,5 +1,6 @@
 import type {
   Change,
+  CoverageInfo,
   Doc,
   Edge,
   EdgeStyle,
@@ -11,13 +12,25 @@ import type {
   ResolvedStyles,
   VersionDiff,
 } from '../core/types.ts';
-import { badgeSpots, focusSet, hits, nodeKind, placeStrip, untested } from './logic.ts';
+import {
+  badgeSpots,
+  buildRoundedPath,
+  computeDefaultCamera,
+  computeFitCamera,
+  focusSet,
+  hits,
+  minimapPointToCamera,
+  nodeKind,
+  placeStrip,
+  untested,
+} from './logic.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const ICON_SPACE = 18;
-const TAG_SPACE = 12;
-const STRIP_GAP = 34;
-const MIN_FIT_SCALE = 0.8;
+const ICON_SPACE = 20;
+const TAG_SPACE = 14;
+const STRIP_GAP = 36;
+const MINI_W = 176;
+const MINI_H = 108;
 
 const ICONS: Record<string, string> = {
   check: 'M2 6.5l2.8 2.8L10 3.5',
@@ -36,9 +49,10 @@ export interface RenderState {
   previewChanges: Change[];
   layout: Layout;
   styles: ResolvedStyles;
+  coverage?: CoverageInfo;
   selection: string[];
   hoverDecision: number | null;
-  focusKey: string | null; // node:<k> | edge:<k> | untested
+  focusKey: string | null;
   showDiff: boolean;
   diff?: VersionDiff;
   recall?: {
@@ -56,6 +70,7 @@ export interface CanvasCallbacks {
   onBadgeHover: (decisionNumber: number | null) => void;
   onRecallClick: (id: string) => void;
   onHoverItem: (ev: PointerEvent, itemId: string | null, badgeNum: number | null) => void;
+  onZoomChange: (scale: number) => void;
 }
 
 function el(
@@ -90,7 +105,7 @@ function shapeElements(r: Rect, shape: string, border: string): SVGElement[] {
   const { x, y, w, h } = r;
   switch (shape) {
     case 'square':
-      return [el('rect', { class: `shape${bCls}`, x, y, width: w, height: h, rx: 2, ry: 2 })];
+      return [el('rect', { class: `shape${bCls}`, x, y, width: w, height: h, rx: 3, ry: 3 })];
     case 'pill':
       return [el('rect', { class: `shape${bCls}`, x, y, width: w, height: h, rx: h / 2, ry: h / 2 })];
     case 'cylinder': {
@@ -103,18 +118,18 @@ function shapeElements(r: Rect, shape: string, border: string): SVGElement[] {
       ];
     }
     case 'slanted': {
-      const s = 10;
+      const s = 11;
       const pts = `${x + s},${y} ${x + w},${y} ${x + w - s},${y + h} ${x},${y + h}`;
       return [el('polygon', { class: `shape${bCls}`, points: pts })];
     }
     case 'hexagon': {
-      const s = 12;
+      const s = 13;
       const mid = y + h / 2;
       const pts = `${x + s},${y} ${x + w - s},${y} ${x + w},${mid} ${x + w - s},${y + h} ${x + s},${y + h} ${x},${mid}`;
       return [el('polygon', { class: `shape${bCls}`, points: pts })];
     }
     case 'document': {
-      const fold = 10;
+      const fold = 11;
       const d = `M${x} ${y} H${x + w - fold} L${x + w} ${y + fold} V${y + h} H${x} Z`;
       const crease = `M${x + w - fold} ${y} V${y + fold} H${x + w}`;
       return [
@@ -123,7 +138,7 @@ function shapeElements(r: Rect, shape: string, border: string): SVGElement[] {
       ];
     }
     default: {
-      const els = [el('rect', { class: `shape${bCls}`, x, y, width: w, height: h, rx: 7, ry: 7 })];
+      const els = [el('rect', { class: `shape${bCls}`, x, y, width: w, height: h, rx: 8, ry: 8 })];
       if (border === 'double') {
         els.push(
           el('rect', {
@@ -145,13 +160,16 @@ function shapeElements(r: Rect, shape: string, border: string): SVGElement[] {
 export class DiagramCanvas {
   private readonly container: HTMLElement;
   private readonly svg: SVGSVGElement;
-  private readonly hbar: HTMLElement;
-  private readonly hthumb: HTMLElement;
+  private readonly miniWrap: HTMLElement;
+  private readonly miniSvg: SVGSVGElement;
   private readonly callbacks: CanvasCallbacks;
 
   private scene: SVGGElement;
   private state: RenderState | null = null;
-  private view = { scale: 1, tx: 0, ty: 0, fitted: true, whole: false, cw: 0, ch: 0 };
+  private camera = { scale: 1, tx: 20, ty: 20 };
+  private cameraMode: 'default' | 'fit' | 'manual' = 'default';
+  private hoveredNodeId: string | null = null;
+  private lastDiagramId: string | null = null;
   private lastRects: { all: Record<string, Rect>; width: number; height: number } = {
     all: {},
     width: 0,
@@ -162,43 +180,58 @@ export class DiagramCanvas {
   constructor(container: HTMLElement, callbacks: CanvasCallbacks) {
     this.container = container;
     this.callbacks = callbacks;
+
     this.svg = document.createElementNS(SVG_NS, 'svg');
     this.svg.setAttribute('class', 'dg-svg');
     this.scene = document.createElementNS(SVG_NS, 'g');
     this.svg.append(this.scene);
 
-    this.hbar = document.createElement('div');
-    this.hbar.className = 'dg-hbar';
-    this.hthumb = document.createElement('div');
-    this.hthumb.className = 'dg-hthumb';
-    this.hbar.append(this.hthumb);
-    this.hbar.hidden = true;
+    this.miniWrap = document.createElement('div');
+    this.miniWrap.className = 'dg-minimap';
+    this.miniSvg = document.createElementNS(SVG_NS, 'svg');
+    this.miniSvg.setAttribute('viewBox', `0 0 ${MINI_W} ${MINI_H}`);
+    this.miniSvg.setAttribute('width', String(MINI_W));
+    this.miniSvg.setAttribute('height', String(MINI_H));
+    this.miniWrap.append(this.miniSvg);
+    this.miniWrap.hidden = true;
 
-    this.container.append(this.svg, this.hbar);
+    this.container.append(this.svg, this.miniWrap);
     this.bindInteractions();
+    this.bindMinimapInteractions();
 
     new ResizeObserver(() => {
-      if (this.state && this.view.fitted) this.render(this.state, this.isInline);
+      if (!this.state) return;
+      if (this.cameraMode === 'default') this.applyDefaultCamera();
+      else if (this.cameraMode === 'fit') this.applyFitCamera();
+      else this.updateMinimap();
     }).observe(this.container);
   }
 
-  zoom(factor: number): void {
+  getScale(): number {
+    return this.camera.scale;
+  }
+
+  zoom(factor: number, anchor?: { x: number; y: number }): void {
     const rect = this.container.getBoundingClientRect();
-    const cx = rect.width / 2;
-    const cy = this.view.ch / 2;
-    const next = Math.max(0.25, Math.min(3, this.view.scale * factor));
-    const ratio = next / this.view.scale;
-    this.view.tx = cx - (cx - this.view.tx) * ratio;
-    this.view.ty = cy - (cy - this.view.ty) * ratio;
-    this.view.scale = next;
-    this.view.fitted = false;
+    const cx = anchor ? anchor.x : rect.width / 2;
+    const cy = anchor ? anchor.y : rect.height / 2;
+    const next = Math.max(0.2, Math.min(2.5, this.camera.scale * factor));
+    const ratio = next / this.camera.scale;
+    this.camera.tx = cx - (cx - this.camera.tx) * ratio;
+    this.camera.ty = cy - (cy - this.camera.ty) * ratio;
+    this.camera.scale = next;
+    this.cameraMode = 'manual';
     this.applyTransform();
   }
 
-  fit(whole = true): void {
-    this.view.fitted = true;
-    this.view.whole = whole;
-    if (this.state) this.render(this.state, this.isInline);
+  resetZoom(): void {
+    this.cameraMode = 'default';
+    this.applyDefaultCamera();
+  }
+
+  fit(): void {
+    this.cameraMode = 'fit';
+    this.applyFitCamera();
   }
 
   panToIds(ids: string[]): void {
@@ -207,29 +240,56 @@ export class DiagramCanvas {
       .map((id) => this.lastRects.all[id] ?? this.state!.layout.edges[id]?.label ?? null)
       .filter((r): r is Rect => Boolean(r));
     if (boxes.length === 0) return;
-    const vw = this.container.clientWidth || 600;
-    const vh = this.view.ch || 360;
+    const vw = this.container.clientWidth || 640;
+    const vh = this.container.clientHeight || 420;
     const visible = (r: Rect) =>
-      r.x * this.view.scale + this.view.tx < vw &&
-      (r.x + r.w) * this.view.scale + this.view.tx > 0 &&
-      r.y * this.view.scale + this.view.ty < vh &&
-      (r.y + r.h) * this.view.scale + this.view.ty > 0;
+      r.x * this.camera.scale + this.camera.tx < vw &&
+      (r.x + r.w) * this.camera.scale + this.camera.tx > 0 &&
+      r.y * this.camera.scale + this.camera.ty < vh &&
+      (r.y + r.h) * this.camera.scale + this.camera.ty > 0;
     if (boxes.some(visible)) return;
     const x0 = Math.min(...boxes.map((r) => r.x));
     const x1 = Math.max(...boxes.map((r) => r.x + r.w));
     const y0 = Math.min(...boxes.map((r) => r.y));
     const y1 = Math.max(...boxes.map((r) => r.y + r.h));
-    this.view.tx = vw / 2 - ((x0 + x1) / 2) * this.view.scale;
-    this.view.ty = vh / 2 - ((y0 + y1) / 2) * this.view.scale;
-    this.view.fitted = false;
+    this.camera.tx = Math.round(vw / 2 - ((x0 + x1) / 2) * this.camera.scale);
+    this.camera.ty = Math.round(vh / 2 - ((y0 + y1) / 2) * this.camera.scale);
+    this.cameraMode = 'manual';
+    this.applyTransform();
+  }
+
+  private applyDefaultCamera(): void {
+    if (!this.state) return;
+    const vw = Math.max(240, this.container.clientWidth || 640);
+    const vh = Math.max(180, this.container.clientHeight || (this.isInline ? 420 : 520));
+    this.camera = computeDefaultCamera(
+      this.lastRects.width,
+      this.lastRects.height,
+      vw,
+      vh,
+      this.state.base.direction,
+    );
+    this.applyTransform();
+  }
+
+  private applyFitCamera(): void {
+    const vw = Math.max(240, this.container.clientWidth || 640);
+    const vh = Math.max(180, this.container.clientHeight || (this.isInline ? 420 : 520));
+    this.camera = computeFitCamera(this.lastRects.width, this.lastRects.height, vw, vh);
     this.applyTransform();
   }
 
   render(state: RenderState, isInline: boolean): void {
+    const switchedDiagram = this.lastDiagramId !== state.base.id;
+    this.lastDiagramId = state.base.id;
     this.state = state;
     this.isInline = isInline;
-    const { base, previewDoc, previewChanges, layout, styles } = state;
+    if (switchedDiagram) {
+      this.cameraMode = 'default';
+      this.hoveredNodeId = null;
+    }
 
+    const { base, previewDoc, previewChanges, layout, styles, coverage } = state;
     const kindMap = new Map<string, Omit<KindStyle, 'match'>>(styles.kinds.map((k) => [k.name, k]));
     const edgeMap = new Map<string, EdgeStyle>(styles.edges.map((e) => [e.name, e]));
     const knownKinds = new Set(kindMap.keys());
@@ -248,33 +308,46 @@ export class DiagramCanvas {
     const removed = new Set([...beforeIds].filter((id) => !nowIds.has(id)));
     const modified = new Set(previewChanges.filter((c) => c.kind === 'modified').map((c) => c.id));
 
-    const diffAdded = new Set(state.showDiff ? (state.diff?.changes.filter((c) => c.kind === 'added').map((c) => c.id) ?? []) : []);
-    const diffMod = new Set(state.showDiff ? (state.diff?.changes.filter((c) => c.kind === 'modified').map((c) => c.id) ?? []) : []);
+    const diffAdded = new Set(
+      state.showDiff ? (state.diff?.changes.filter((c) => c.kind === 'added').map((c) => c.id) ?? []) : [],
+    );
+    const diffMod = new Set(
+      state.showDiff ? (state.diff?.changes.filter((c) => c.kind === 'modified').map((c) => c.id) ?? []) : [],
+    );
 
-    // Place pending-add items in a strip below the laid-out drawing.
     const extra: Array<{ id: string; w: number; h: number }> = [];
     for (const g of previewDoc.groups) {
-      if (added.has(g.id)) extra.push({ id: g.id, w: Math.max(120, g.label.length * 7.5 + 32), h: 56 });
+      if (added.has(g.id)) extra.push({ id: g.id, w: Math.max(140, g.label.length * 7.8 + 36), h: 60 });
     }
     for (const n of previewDoc.nodes) {
-      if (added.has(n.id)) extra.push({ id: n.id, w: Math.min(240, Math.max(80, n.label.length * 7.5 + 28)), h: 40 });
+      if (added.has(n.id)) extra.push({ id: n.id, w: Math.min(260, Math.max(96, n.label.length * 7.8 + 32)), h: 44 });
     }
-    const strip = placeStrip(extra, Math.max(layout.width, 240), layout.height + STRIP_GAP);
+    const strip = placeStrip(extra, Math.max(layout.width, 280), layout.height + STRIP_GAP);
     const all: Record<string, Rect> = { ...layout.groups, ...layout.nodes, ...strip };
-    const totalW = Math.max(layout.width, ...Object.values(strip).map((r) => r.x + r.w + 10));
-    const totalH = Math.max(layout.height, ...Object.values(strip).map((r) => r.y + r.h + 10));
+    const totalW = Math.max(layout.width, ...Object.values(strip).map((r) => r.x + r.w + 20));
+    const totalH = Math.max(layout.height, ...Object.values(strip).map((r) => r.y + r.h + 20));
     this.lastRects = { all, width: totalW, height: totalH };
 
     const hoverAnchors =
       state.hoverDecision !== null ? (base.decisions?.[state.hoverDecision - 1]?.anchors ?? []) : [];
 
-    // Focus set from legend hover/pin.
+    // Coverage sets (derived from paired test diagram or legacy edges).
+    const coveredMap = coverage?.coveredNodes ?? {};
+    const untestedSet = new Set(
+      coverage
+        ? coverage.uncoveredNodeIds
+        : untested(
+            previewDoc,
+            nodeKindOf,
+            new Set(styles.kinds.filter((k) => k.needs_tests).map((k) => k.name)),
+            new Set(styles.edges.filter((e) => e.covers).map((e) => e.name)),
+          ),
+    );
+
     let focusIds: Set<string> | null = null;
     if (state.focusKey) {
       if (state.focusKey === 'untested') {
-        const needs = new Set(styles.kinds.filter((k) => k.needs_tests).map((k) => k.name));
-        const covers = new Set(styles.edges.filter((e) => e.covers).map((e) => e.name));
-        focusIds = focusSet(previewDoc, { ids: untested(previewDoc, nodeKindOf, needs, covers) }, nodeKindOf, edgeKindOf);
+        focusIds = focusSet(previewDoc, { ids: [...untestedSet] }, nodeKindOf, edgeKindOf);
       } else if (state.focusKey.startsWith('node:')) {
         focusIds = focusSet(previewDoc, { node: state.focusKey.slice(5) }, nodeKindOf, edgeKindOf);
       } else if (state.focusKey.startsWith('edge:')) {
@@ -282,23 +355,29 @@ export class DiagramCanvas {
       }
     }
 
-    const untestedSet = new Set(
-      untested(
-        previewDoc,
-        nodeKindOf,
-        new Set(styles.kinds.filter((k) => k.needs_tests).map((k) => k.name)),
-        new Set(styles.edges.filter((e) => e.covers).map((e) => e.name)),
-      ),
-    );
-
-    const defs = el('defs', {}, [
-      el('marker', { id: 'dg-arrow-filled', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, [
-        el('path', { d: 'M0 1.5 L9 5 L0 8.5 Z', class: 'arrow' }),
+    // Build arrowhead markers (default + accent + edge kind colors).
+    const markerDefs: SVGElement[] = [
+      el('marker', { id: 'dg-arr-default', viewBox: '0 0 10 10', refX: 8.5, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, [
+        el('path', { d: 'M1 1.8 L8.8 5 L1 8.2 Z', class: 'arrow' }),
       ]),
-      el('marker', { id: 'dg-arrow-open', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, [
-        el('path', { d: 'M1 1.5 L9 5 L1 8.5', class: 'arrow-open' }),
+      el('marker', { id: 'dg-arr-open', viewBox: '0 0 10 10', refX: 8.5, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, [
+        el('path', { d: 'M1.5 2 L8.5 5 L1.5 8', class: 'arrow-open' }),
       ]),
-    ]);
+      el('marker', { id: 'dg-arr-hot', viewBox: '0 0 10 10', refX: 8.5, refY: 5, markerWidth: 7.5, markerHeight: 7.5, orient: 'auto-start-reverse' }, [
+        el('path', { d: 'M1 1.8 L8.8 5 L1 8.2 Z', class: 'arrow-hot' }),
+      ]),
+    ];
+    for (const es of styles.edges) {
+      if (!es.color) continue;
+      markerDefs.push(
+        el('marker', { id: `dg-arr-k-${es.name}`, viewBox: '0 0 10 10', refX: 8.5, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }, [
+          es.arrow === 'open'
+            ? el('path', { d: 'M1.5 2 L8.5 5 L1.5 8', fill: 'none', stroke: es.color, 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })
+            : el('path', { d: 'M1 1.8 L8.8 5 L1 8.2 Z', fill: es.color }),
+        ]),
+      );
+    }
+    const defs = el('defs', {}, markerDefs);
 
     const nextScene = document.createElementNS(SVG_NS, 'g');
     const clsFor = (id: string, baseCls: string) => {
@@ -314,11 +393,8 @@ export class DiagramCanvas {
       return c.join(' ');
     };
 
-    // Draw groups outer-first.
-    const mergedGroups: Group[] = [
-      ...previewDoc.groups,
-      ...base.groups.filter((g) => removed.has(g.id)),
-    ];
+    // Draw groups outer-first with clean header bands (no truncated headers).
+    const mergedGroups: Group[] = [...previewDoc.groups, ...base.groups.filter((g) => removed.has(g.id))];
     const depthOf = (id: string) => {
       let d = 0;
       let g = mergedGroups.find((x) => x.id === id);
@@ -333,25 +409,29 @@ export class DiagramCanvas {
     for (const g of mergedGroups) {
       const r = all[g.id];
       if (!r) continue;
-      nextScene.append(
-        el('g', { class: clsFor(g.id, 'group'), 'data-id': g.id }, [
-          el('rect', { x: r.x, y: r.y, width: r.w, height: r.h, rx: 8, ry: 8 }),
-          el('text', { x: r.x + 10, y: r.y + 17 }, [truncate(g.label, 34)]),
-        ]),
-      );
+      const maxChars = Math.max(10, Math.floor((r.w - 24) / 7.4));
+      const gEl = el('g', { class: clsFor(g.id, 'group'), 'data-id': g.id }, [
+        el('rect', { class: 'group-box', x: r.x, y: r.y, width: r.w, height: r.h, rx: 10, ry: 10 }),
+        el('path', {
+          class: 'group-head-line',
+          d: `M${r.x + 1} ${r.y + 28} H${r.x + r.w - 1}`,
+        }),
+        el('text', { x: r.x + 12, y: r.y + 18 }, [truncate(g.label, maxChars)]),
+      ]);
+      nextScene.append(gEl);
     }
 
     if (extra.length > 0) {
       nextScene.append(
-        el('text', { class: 'pending-strip', x: 14, y: layout.height + STRIP_GAP - 10 }, ['Pending additions (laid out on Apply)']),
+        el('text', { class: 'pending-strip', x: 16, y: layout.height + STRIP_GAP - 10 }, [
+          'Pending additions (laid out on Apply)',
+        ]),
       );
     }
 
-    // Draw edges.
-    const mergedEdges: Edge[] = [
-      ...previewDoc.edges,
-      ...base.edges.filter((e) => removed.has(e.id)),
-    ];
+    // Draw edges with rounded orthogonal corners and hover highlighting.
+    const mergedEdges: Edge[] = [...previewDoc.edges, ...base.edges.filter((e) => removed.has(e.id))];
+    const activeHover = this.hoveredNodeId;
     for (const e of mergedEdges) {
       const elay = layout.edges[e.id];
       let pts = elay?.points;
@@ -359,45 +439,69 @@ export class DiagramCanvas {
         const fromR = all[e.from];
         const toR = all[e.to];
         if (!fromR || !toR) continue;
-        const p1 = clip(fromR, [toR.x + toR.w / 2, toR.y + toR.h / 2]);
-        const p2 = clip(toR, [fromR.x + fromR.w / 2, fromR.y + fromR.h / 2]);
-        pts = [p1, p2];
+        pts = [
+          clip(fromR, [toR.x + toR.w / 2, toR.y + toR.h / 2]),
+          clip(toR, [fromR.x + fromR.w / 2, fromR.y + fromR.h / 2]),
+        ];
       }
       const ek = edgeKindOf(e.id);
       const es = ek ? edgeMap.get(ek) : undefined;
       const bCls = es?.border && es.border !== 'solid' ? ` b-${es.border}` : '';
-      const marker = es?.arrow === 'open' ? 'url(#dg-arrow-open)' : 'url(#dg-arrow-filled)';
-      const d = pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x} ${y}`).join(' ');
+      const isHot = Boolean(activeHover && (e.from === activeHover || e.to === activeHover));
+      const isDim = Boolean(activeHover && !isHot);
+      const baseMarker = es?.color
+        ? `url(#dg-arr-k-${es.name})`
+        : es?.arrow === 'open'
+          ? 'url(#dg-arr-open)'
+          : 'url(#dg-arr-default)';
+      const marker = isHot ? 'url(#dg-arr-hot)' : baseMarker;
+
+      const d = buildRoundedPath(pts, 8);
       const gEdge = el('g', {
-        class: `${clsFor(e.id, 'edge')}${bCls}`,
+        class: `${clsFor(e.id, 'edge')}${bCls}${isHot ? ' ehot' : ''}${isDim ? ' edim' : ''}`,
         'data-id': e.id,
+        'data-from': e.from,
+        'data-to': e.to,
         style: es?.color ? `--ec: ${es.color}` : undefined,
       });
       gEdge.append(el('path', { class: 'hit', d }));
-      gEdge.append(el('path', { d, 'marker-end': marker }));
+      gEdge.append(el('path', { class: 'wire', d, 'marker-end': marker, 'data-base-marker': baseMarker }));
       if (e.label) {
         const lbox = elay?.label ?? {
-          x: (pts[0]![0] + pts[pts.length - 1]![0]) / 2 - (e.label.length * 6.4 + 8) / 2,
-          y: (pts[0]![1] + pts[pts.length - 1]![1]) / 2 - 8,
-          w: e.label.length * 6.4 + 8,
-          h: 16,
+          x: (pts[0]![0] + pts[pts.length - 1]![0]) / 2 - (e.label.length * 6.8 + 12) / 2,
+          y: (pts[0]![1] + pts[pts.length - 1]![1]) / 2 - 9,
+          w: e.label.length * 6.8 + 12,
+          h: 18,
         };
-        gEdge.append(el('rect', { class: 'label-bg', x: lbox.x, y: lbox.y, width: lbox.w, height: lbox.h, rx: 3 }));
-        gEdge.append(el('text', { x: lbox.x + lbox.w / 2, y: lbox.y + lbox.h / 2 }, [truncate(e.label, 28)]));
+        gEdge.append(
+          el('rect', {
+            class: 'label-bg',
+            x: lbox.x - 2,
+            y: lbox.y,
+            width: lbox.w + 4,
+            height: lbox.h,
+            rx: 4,
+          }),
+        );
+        gEdge.append(el('text', { x: lbox.x + lbox.w / 2, y: lbox.y + lbox.h / 2 }, [truncate(e.label, 32)]));
       }
       nextScene.append(gEdge);
     }
 
     // Draw nodes.
-    const mergedNodes: Node[] = [
-      ...previewDoc.nodes,
-      ...base.nodes.filter((n) => removed.has(n.id)),
-    ];
+    const mergedNodes: Node[] = [...previewDoc.nodes, ...base.nodes.filter((n) => removed.has(n.id))];
     for (const n of mergedNodes) {
       const r = all[n.id];
       if (!r) continue;
       const kn = nodeKindOf(n.id);
-      const ks = kindMap.get(kn) ?? { name: 'process', meaning: '', color: '#8b949e', shape: 'rounded', border: 'solid', fade: 1 };
+      const ks = kindMap.get(kn) ?? {
+        name: 'process',
+        meaning: '',
+        color: '#8b949e',
+        shape: 'rounded',
+        border: 'solid',
+        fade: 1,
+      };
       const rc = state.recall;
       const isHidden = Boolean(rc && rc.targets.includes(n.id) && !rc.revealed.has(n.id));
       const rcAns = rc?.answers[n.id];
@@ -418,10 +522,10 @@ export class DiagramCanvas {
       const textX = hasIcon ? r.x + r.w / 2 + ICON_SPACE / 3 : r.x + r.w / 2;
 
       if (hasTag) {
-        gNode.append(el('text', { class: 'tag', x: r.x + 8, y: r.y + 10 }, [ks.tag!]));
+        gNode.append(el('text', { class: 'tag', x: r.x + 9, y: r.y + 11 }, [ks.tag!]));
       }
       if (hasIcon) {
-        const ix = r.x + (ks.shape === 'hexagon' || ks.shape === 'slanted' ? 16 : 9);
+        const ix = r.x + (ks.shape === 'hexagon' || ks.shape === 'slanted' ? 18 : 10);
         const iy = textY - 6;
         gNode.append(
           el('g', { transform: `translate(${ix}, ${iy})` }, [
@@ -430,38 +534,49 @@ export class DiagramCanvas {
         );
       }
 
-      const displayLabel = isHidden ? (rcAns ? `${rcAns.given} (?)` : '?') : truncate(n.label, 24);
+      const displayLabel = isHidden ? (rcAns ? `${rcAns.given} (?)` : '?') : truncate(n.label, 34);
       gNode.append(el('text', { x: textX, y: textY }, [displayLabel]));
 
-      // Subtle code indicator dot in bottom-right when node carries `src` (click-to-code affordance).
+      // Subtle code link indicator inset cleanly inside slanted/hexagon corners.
       if (n.src) {
+        const dotInset = ks.shape === 'hexagon' || ks.shape === 'slanted' ? 17 : 8;
         gNode.append(
-          el('circle', {
-            class: 'dg-src-dot',
-            cx: r.x + r.w - 7,
-            cy: r.y + r.h - 7,
-            r: 2.5,
-          }),
+          el('circle', { class: 'dg-src-dot', cx: r.x + r.w - dotInset, cy: r.y + r.h - 7, r: 2.6 }),
         );
       }
 
+      // Coverage indicator at top-right so it never collides with left-entering arrows.
+      const covX = ks.shape === 'hexagon' || ks.shape === 'slanted' ? r.x + r.w - 15 : r.x + r.w - 4;
       if (untestedSet.has(n.id)) {
         gNode.append(
-          el('g', { class: 'dg-untested', transform: `translate(${r.x + 4}, ${r.y + 4})` }, [
-            el('circle', { cx: 0, cy: 0, r: 7 }),
+          el('g', { class: 'dg-untested', transform: `translate(${covX}, ${r.y + 2})` }, [
+            el('circle', { cx: 0, cy: 0, r: 7.5 }),
             el('text', { x: 0, y: 0 }, ['!']),
           ]),
         );
+      } else if (coveredMap[n.id] && coveredMap[n.id]!.length > 0 && base.role !== 'tests') {
+        gNode.append(
+          el('g', { class: 'dg-tested', transform: `translate(${covX}, ${r.y + 2})` }, [
+            el('circle', { cx: 0, cy: 0, r: 6.5 }),
+            el('path', { d: 'M-2.8 0.2 L-0.8 2.2 L3 -2', class: 'check' }),
+          ]),
+        );
       }
+
       nextScene.append(gNode);
     }
 
-    // Draw decision badges on anchored items.
+    // Decision badges on anchored items (shifted left when a coverage badge already occupies top-right).
     const decisions = base.decisions ?? [];
     if (decisions.length > 0) {
       const spots = badgeSpots(
         decisions.map((d) => d.anchors ?? []),
-        (id) => all[id] ?? layout.edges[id]?.label ?? null,
+        (id) => {
+          const r = all[id] ?? layout.edges[id]?.label ?? null;
+          if (!r) return null;
+          const hasCov = untestedSet.has(id) || (Boolean(coveredMap[id]?.length) && base.role !== 'tests');
+          return hasCov ? { ...r, w: Math.max(20, r.w - 18) } : r;
+        },
       );
       for (const spot of spots) {
         nextScene.append(
@@ -472,7 +587,7 @@ export class DiagramCanvas {
               'data-badge': String(spot.n),
               transform: `translate(${spot.x}, ${spot.y})`,
             },
-            [el('circle', { cx: 0, cy: 0, r: 9 }), el('text', { x: 0, y: 0 }, [String(spot.n)])],
+            [el('circle', { cx: 0, cy: 0, r: 9.5 }), el('text', { x: 0, y: 0 }, [String(spot.n)])],
           ),
         );
       }
@@ -483,75 +598,177 @@ export class DiagramCanvas {
     this.svg.classList.toggle('dim', state.hoverDecision !== null);
     this.svg.classList.toggle('kfocus', focusIds !== null);
 
-    // Compute viewport sizing and fit transform.
-    const vw = Math.max(240, this.container.clientWidth || 640);
-    const maxH = isInline ? 460 : Math.max(320, this.container.clientHeight || 520);
-    const pad = 16;
-    const contentW = Math.max(1, totalW + pad * 2);
-    const contentH = Math.max(1, totalH + pad * 2);
-
-    if (this.view.fitted) {
-      let scale = Math.min(1, vw / contentW);
-      if (!this.view.whole && scale < MIN_FIT_SCALE) {
-        scale = MIN_FIT_SCALE;
-      }
-      if (!isInline) {
-        const ch = Math.max(240, this.container.clientHeight || Math.min(maxH, Math.ceil(contentH * scale)));
-        this.view.ch = ch;
-        if (this.view.whole) scale = Math.min(scale, ch / contentH);
-      } else {
-        this.view.ch = Math.min(maxH, Math.max(160, Math.ceil(contentH * scale)));
-      }
-      this.view.scale = scale;
-      this.view.cw = vw;
-      this.view.tx = contentW * scale <= vw ? (vw - totalW * scale) / 2 : pad * scale;
-      this.view.ty = Math.max(pad * scale, (this.view.ch - totalH * scale) / 2);
-    }
-
     if (isInline) {
-      this.svg.setAttribute('height', String(this.view.ch));
+      const inlineH = Math.min(480, Math.max(200, Math.ceil(totalH + 24)));
+      this.svg.setAttribute('height', String(inlineH));
     } else {
       this.svg.removeAttribute('height');
     }
-    this.applyTransform();
+
+    if (this.cameraMode === 'default') this.applyDefaultCamera();
+    else if (this.cameraMode === 'fit') this.applyFitCamera();
+    else this.applyTransform();
   }
 
   private applyTransform(): void {
-    const vw = Math.max(240, this.container.clientWidth || 640);
-    const scaledW = this.lastRects.width * this.view.scale;
-    const overflows = scaledW > vw - 16;
-    this.container.classList.toggle('dg-overflows', overflows);
     this.scene.setAttribute(
       'transform',
-      `translate(${this.view.tx.toFixed(1)}, ${this.view.ty.toFixed(1)}) scale(${this.view.scale.toFixed(4)})`,
+      `translate(${this.camera.tx.toFixed(1)}, ${this.camera.ty.toFixed(1)}) scale(${this.camera.scale.toFixed(4)})`,
+    );
+    this.callbacks.onZoomChange(this.camera.scale);
+    this.updateMinimap();
+  }
+
+  private updateMinimap(): void {
+    if (!this.state || this.isInline || this.lastRects.width <= 0 || this.lastRects.height <= 0) {
+      this.miniWrap.hidden = true;
+      return;
+    }
+    const vw = this.container.clientWidth || 640;
+    const vh = this.container.clientHeight || 420;
+    const overflows =
+      this.lastRects.width * this.camera.scale > vw + 8 ||
+      this.lastRects.height * this.camera.scale > vh + 8;
+    this.miniWrap.hidden = !overflows;
+    if (!overflows) return;
+
+    const pad = 6;
+    const mScale = Math.min(
+      (MINI_W - pad * 2) / Math.max(1, this.lastRects.width),
+      (MINI_H - pad * 2) / Math.max(1, this.lastRects.height),
+    );
+    const ox = (MINI_W - this.lastRects.width * mScale) / 2;
+    const oy = (MINI_H - this.lastRects.height * mScale) / 2;
+
+    const kids: SVGElement[] = [];
+    for (const r of Object.values(this.state.layout.groups)) {
+      kids.push(
+        el('rect', {
+          class: 'mini-group',
+          x: ox + r.x * mScale,
+          y: oy + r.y * mScale,
+          width: Math.max(2, r.w * mScale),
+          height: Math.max(2, r.h * mScale),
+          rx: 2,
+        }),
+      );
+    }
+    const kindMap = new Map(this.state.styles.kinds.map((k) => [k.name, k.color]));
+    for (const n of this.state.previewDoc.nodes) {
+      const r = this.lastRects.all[n.id];
+      if (!r) continue;
+      const k = this.state.styles.resolved.nodes[n.id] ?? 'process';
+      const color = kindMap.get(k) ?? '#8b949e';
+      kids.push(
+        el('rect', {
+          x: ox + r.x * mScale,
+          y: oy + r.y * mScale,
+          width: Math.max(3, r.w * mScale),
+          height: Math.max(2.5, r.h * mScale),
+          rx: 1,
+          fill: color,
+          opacity: this.state.selection.includes(n.id) ? '1' : '0.75',
+        }),
+      );
+    }
+
+    // Current viewport rectangle in minimap coordinates.
+    const worldLeft = -this.camera.tx / this.camera.scale;
+    const worldTop = -this.camera.ty / this.camera.scale;
+    const worldW = vw / this.camera.scale;
+    const worldH = vh / this.camera.scale;
+    kids.push(
+      el('rect', {
+        class: 'mini-view',
+        x: ox + worldLeft * mScale,
+        y: oy + worldTop * mScale,
+        width: Math.max(8, worldW * mScale),
+        height: Math.max(6, worldH * mScale),
+        rx: 2,
+      }),
     );
 
-    if (overflows) {
-      this.hbar.hidden = false;
-      const trackW = Math.max(40, vw - 12);
-      const thumbW = Math.max(28, (vw / (scaledW + 32)) * trackW);
-      const maxPan = Math.max(1, scaledW + 32 - vw);
-      const ratio = Math.max(0, Math.min(1, (-this.view.tx + 16) / maxPan));
-      this.hthumb.style.width = `${thumbW}px`;
-      this.hthumb.style.left = `${ratio * (trackW - thumbW)}px`;
-    } else {
-      this.hbar.hidden = true;
-    }
+    this.miniSvg.replaceChildren(...kids);
+  }
+
+  private updateHoverFocus(nodeId: string | null): void {
+    if (this.hoveredNodeId === nodeId) return;
+    this.hoveredNodeId = nodeId;
+    const edges = this.scene.querySelectorAll('.edge');
+    edges.forEach((edgeEl) => {
+      const wire = edgeEl.querySelector('.wire');
+      const baseMarker = wire?.getAttribute('data-base-marker');
+      if (!nodeId) {
+        edgeEl.classList.remove('ehot', 'edim');
+        if (wire && baseMarker) wire.setAttribute('marker-end', baseMarker);
+      } else {
+        const hot =
+          edgeEl.getAttribute('data-from') === nodeId || edgeEl.getAttribute('data-to') === nodeId;
+        edgeEl.classList.toggle('ehot', hot);
+        edgeEl.classList.toggle('edim', !hot);
+        if (wire && baseMarker) {
+          wire.setAttribute('marker-end', hot ? 'url(#dg-arr-hot)' : baseMarker);
+        }
+      }
+    });
   }
 
   private itemAt(target: EventTarget | null): string | null {
-    const elNode = target instanceof Element ? target.closest('[data-id]') : null;
-    return elNode?.getAttribute('data-id') ?? null;
+    const node = target instanceof Element ? target.closest('[data-id]') : null;
+    return node?.getAttribute('data-id') ?? null;
   }
 
   private badgeAt(target: EventTarget | null): number | null {
-    const elNode = target instanceof Element ? target.closest('[data-badge]') : null;
-    const raw = elNode?.getAttribute('data-badge');
+    const node = target instanceof Element ? target.closest('[data-badge]') : null;
+    const raw = node?.getAttribute('data-badge');
     return raw ? Number(raw) : null;
+  }
+
+  private bindMinimapInteractions(): void {
+    let dragging = false;
+    const jump = (ev: PointerEvent) => {
+      const rect = this.miniSvg.getBoundingClientRect();
+      const mx = ev.clientX - rect.left;
+      const my = ev.clientY - rect.top;
+      const vw = this.container.clientWidth || 640;
+      const vh = this.container.clientHeight || 420;
+      const next = minimapPointToCamera(
+        mx,
+        my,
+        MINI_W,
+        MINI_H,
+        this.lastRects.width,
+        this.lastRects.height,
+        vw,
+        vh,
+        this.camera.scale,
+      );
+      this.camera.tx = next.tx;
+      this.camera.ty = next.ty;
+      this.cameraMode = 'manual';
+      this.applyTransform();
+    };
+    this.miniSvg.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation();
+      dragging = true;
+      this.miniSvg.setPointerCapture(ev.pointerId);
+      jump(ev);
+    });
+    this.miniSvg.addEventListener('pointermove', (ev) => {
+      if (!dragging) return;
+      ev.stopPropagation();
+      jump(ev);
+    });
+    this.miniSvg.addEventListener('pointerup', (ev) => {
+      if (!dragging) return;
+      ev.stopPropagation();
+      dragging = false;
+    });
   }
 
   private bindInteractions(): void {
     let dragMode: 'none' | 'pan' | 'box' = 'none';
+    let spaceDown = false;
     let startX = 0;
     let startY = 0;
     let startTx = 0;
@@ -559,23 +776,39 @@ export class DiagramCanvas {
     let moved = false;
     let boxEl: SVGRectElement | null = null;
 
+    window.addEventListener('keydown', (ev) => {
+      if (ev.code === 'Space' && !(ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement)) {
+        spaceDown = true;
+        this.container.classList.add('space-pan');
+      }
+    });
+    window.addEventListener('keyup', (ev) => {
+      if (ev.code === 'Space') {
+        spaceDown = false;
+        this.container.classList.remove('space-pan');
+      }
+    });
+
     const toSvgCoords = (ev: PointerEvent) => {
       const rect = this.svg.getBoundingClientRect();
       return {
-        x: (ev.clientX - rect.left - this.view.tx) / this.view.scale,
-        y: (ev.clientY - rect.top - this.view.ty) / this.view.scale,
+        x: (ev.clientX - rect.left - this.camera.tx) / this.camera.scale,
+        y: (ev.clientY - rect.top - this.camera.ty) / this.camera.scale,
       };
     };
 
     this.svg.addEventListener('pointerdown', (ev) => {
-      if (ev.button !== 0) return;
+      if (ev.button !== 0 && ev.button !== 1) return;
       startX = ev.clientX;
       startY = ev.clientY;
-      startTx = this.view.tx;
-      startTy = this.view.ty;
+      startTx = this.camera.tx;
+      startTy = this.camera.ty;
       moved = false;
 
-      if (ev.shiftKey && !this.itemAt(ev.target)) {
+      if (ev.button === 1 || spaceDown) {
+        dragMode = 'pan';
+        this.container.classList.add('panning');
+      } else if (ev.shiftKey && !this.itemAt(ev.target)) {
         dragMode = 'box';
         const pt = toSvgCoords(ev);
         boxEl = document.createElementNS(SVG_NS, 'rect');
@@ -585,11 +818,9 @@ export class DiagramCanvas {
         boxEl.setAttribute('width', '0');
         boxEl.setAttribute('height', '0');
         this.scene.append(boxEl);
-      } else if (!this.itemAt(ev.target) && !this.badgeAt(ev.target)) {
-        dragMode = 'pan';
-        this.container.classList.add('panning');
       } else {
-        dragMode = 'none';
+        // Allow click-drag panning from anywhere once pointer moves > 4 px.
+        dragMode = 'pan';
       }
       this.svg.setPointerCapture(ev.pointerId);
     });
@@ -598,20 +829,25 @@ export class DiagramCanvas {
       if (dragMode === 'pan') {
         const dx = ev.clientX - startX;
         const dy = ev.clientY - startY;
-        if (Math.hypot(dx, dy) > 3) moved = true;
-        this.view.tx = startTx + dx;
-        this.view.ty = startTy + dy;
-        this.view.fitted = false;
-        this.applyTransform();
+        if (!moved && Math.hypot(dx, dy) > 4) {
+          moved = true;
+          this.container.classList.add('panning');
+        }
+        if (moved) {
+          this.camera.tx = startTx + dx;
+          this.camera.ty = startTy + dy;
+          this.cameraMode = 'manual';
+          this.applyTransform();
+        }
         return;
       }
       if (dragMode === 'box' && boxEl) {
         moved = true;
         const rect = this.svg.getBoundingClientRect();
-        const x0 = (startX - rect.left - this.view.tx) / this.view.scale;
-        const y0 = (startY - rect.top - this.view.ty) / this.view.scale;
-        const x1 = (ev.clientX - rect.left - this.view.tx) / this.view.scale;
-        const y1 = (ev.clientY - rect.top - this.view.ty) / this.view.scale;
+        const x0 = (startX - rect.left - this.camera.tx) / this.camera.scale;
+        const y0 = (startY - rect.top - this.camera.ty) / this.camera.scale;
+        const x1 = (ev.clientX - rect.left - this.camera.tx) / this.camera.scale;
+        const y1 = (ev.clientY - rect.top - this.camera.ty) / this.camera.scale;
         boxEl.setAttribute('x', String(Math.min(x0, x1)));
         boxEl.setAttribute('y', String(Math.min(y0, y1)));
         boxEl.setAttribute('width', String(Math.abs(x1 - x0)));
@@ -620,6 +856,8 @@ export class DiagramCanvas {
       }
       const badge = this.badgeAt(ev.target);
       const item = badge === null ? this.itemAt(ev.target) : null;
+      const isNode = Boolean(item && this.state?.previewDoc.nodes.some((n) => n.id === item));
+      this.updateHoverFocus(isNode ? item : null);
       this.callbacks.onBadgeHover(badge);
       this.callbacks.onHoverItem(ev, item, badge);
     });
@@ -638,8 +876,7 @@ export class DiagramCanvas {
         boxEl.remove();
         boxEl = null;
         if (moved && this.state) {
-          const picked = hits(this.lastRects.all, box);
-          this.callbacks.onSelect(picked);
+          this.callbacks.onSelect(hits(this.lastRects.all, box));
         }
         dragMode = 'none';
         return;
@@ -680,20 +917,26 @@ export class DiagramCanvas {
     });
 
     this.svg.addEventListener('pointerleave', (ev) => {
+      this.updateHoverFocus(null);
       this.callbacks.onBadgeHover(null);
       this.callbacks.onHoverItem(ev, null, null);
     });
 
+    // Smooth 2D trackpad/wheel panning and cursor-anchored pinch/Ctrl zoom.
     this.svg.addEventListener(
       'wheel',
       (ev) => {
+        ev.preventDefault();
         if (ev.ctrlKey || ev.metaKey) {
-          ev.preventDefault();
-          this.zoom(ev.deltaY < 0 ? 1.12 : 0.89);
-        } else if (ev.shiftKey || Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) {
-          ev.preventDefault();
-          this.view.tx -= ev.shiftKey ? ev.deltaY : ev.deltaX;
-          this.view.fitted = false;
+          const rect = this.container.getBoundingClientRect();
+          const factor = Math.exp(-ev.deltaY * 0.0045);
+          this.zoom(factor, { x: ev.clientX - rect.left, y: ev.clientY - rect.top });
+        } else {
+          const dx = ev.shiftKey && ev.deltaX === 0 ? ev.deltaY : ev.deltaX;
+          const dy = ev.shiftKey && ev.deltaX === 0 ? 0 : ev.deltaY;
+          this.camera.tx -= dx;
+          this.camera.ty -= dy;
+          this.cameraMode = 'manual';
           this.applyTransform();
         }
       },

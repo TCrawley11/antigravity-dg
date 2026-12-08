@@ -1,7 +1,9 @@
 import type {
   Change,
+  CoverageInfo,
   DecideAnswer,
   DgErrorKind,
+  DiagramRole,
   Direction,
   Doc,
   DraftState,
@@ -22,6 +24,7 @@ export interface DiagramPayload {
   doc?: Doc;
   layout?: Layout;
   styles?: ResolvedStyles;
+  coverage?: CoverageInfo;
   diff?: VersionDiff;
   draft?: DraftState | null;
   diagrams?: DiagramSummary[];
@@ -51,13 +54,19 @@ export interface ToolResponse<T = Record<string, unknown>> {
 }
 
 export interface HandlerContext {
-  /** Resolves the workspace root when a tool call omits `workspace` (e.g. from MCP roots/list). */
   getDefaultWorkspace: () => Promise<string>;
   stylesPath?: string;
 }
 
 export interface DgToolHandlers {
-  dgNew(args: { id: string; title: string; direction?: Direction; workspace?: string }): Promise<ToolResponse>;
+  dgNew(args: {
+    id: string;
+    title: string;
+    direction?: Direction;
+    role?: DiagramRole;
+    for?: string;
+    workspace?: string;
+  }): Promise<ToolResponse>;
   dgImport(args: { id: string; doc: unknown; expect?: number; workspace?: string }): Promise<ToolResponse<DiagramPayload>>;
   dgApply(args: { id: string; expect: number; ops: string; workspace?: string }): Promise<ToolResponse<DiagramPayload>>;
   dgDecisions(args: { id: string; expect: number; decisions: unknown; workspace?: string }): Promise<ToolResponse<DiagramPayload>>;

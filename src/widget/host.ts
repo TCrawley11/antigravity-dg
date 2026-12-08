@@ -23,6 +23,7 @@ export interface HostBridge {
   onPayload(cb: (payload: DiagramPayload) => void): void;
   onLoading(cb: (toolName: string) => void): void;
   onThemeChange(cb: (theme: 'dark' | 'light') => void): void;
+  onSurfaceChange(cb: (isInline: boolean) => void): void;
 }
 
 const ToggleAuxPaneResult = z.object({ isError: z.boolean().optional() }).passthrough();
@@ -31,6 +32,7 @@ export async function createHostBridge(): Promise<HostBridge> {
   const payloadListeners: Array<(p: DiagramPayload) => void> = [];
   const loadingListeners: Array<(t: string) => void> = [];
   const themeListeners: Array<(theme: 'dark' | 'light') => void> = [];
+  const surfaceListeners: Array<(inline: boolean) => void> = [];
 
   const emitPayload = (p: DiagramPayload) => {
     for (const cb of payloadListeners) cb(p);
@@ -94,7 +96,11 @@ export async function createHostBridge(): Promise<HostBridge> {
         applyHostStyleVariables(ctx.styles.variables);
       }
       if (ctx.containerDimensions && 'maxHeight' in ctx.containerDimensions && ctx.containerDimensions.maxHeight) {
-        isInline = ctx.containerDimensions.maxHeight <= 850;
+        const nextInline = ctx.containerDimensions.maxHeight <= 850;
+        if (nextInline !== isInline) {
+          isInline = nextInline;
+          for (const cb of surfaceListeners) cb(isInline);
+        }
       }
     };
 
@@ -201,6 +207,9 @@ export async function createHostBridge(): Promise<HostBridge> {
     },
     onThemeChange(cb) {
       themeListeners.push(cb);
+    },
+    onSurfaceChange(cb) {
+      surfaceListeners.push(cb);
     },
   };
 }

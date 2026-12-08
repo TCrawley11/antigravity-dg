@@ -2,7 +2,7 @@
   "name": "dg",
   "displayName": "Diagram Studio (dg)",
   "description": "Code-grounded interactive architecture diagrams, decision cards, click-to-source navigation, and direct side-pane editing.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "logo": "assets/logo.svg",
   "repository": "https://github.com/TCrawley11/antigravity-dg",
   "suggestedPrompts": [

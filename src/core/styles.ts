@@ -52,14 +52,12 @@ export function loadStyles(stylesPath = defaultStylesPath()): StylesConfig {
 }
 
 /**
- * Matches a src path (stripping optional :line suffix) against a styles.json glob pattern
- * such as `**\/tests/**`, `**\/test_*.*`, or `**\/*.yaml`.
+ * Matches a src path (stripping optional :line suffix) against a styles.json glob pattern.
  */
 export function matchSrcGlob(src: string, glob: string): boolean {
   const cleanSrc = src.replace(/:\d+(?::\d+)?$/, '').replace(/\\/g, '/');
   const normGlob = glob.replace(/\\/g, '/');
-  const regexSrc = globToRegExp(normGlob);
-  return regexSrc.test(cleanSrc);
+  return globToRegExp(normGlob).test(cleanSrc);
 }
 
 function globToRegExp(glob: string): RegExp {
@@ -105,7 +103,7 @@ export function editDistance(a: string, b: string): number {
 
 export function suggestNearKind(unknown: string, knownNames: string[]): string | null {
   let best: string | null = null;
-  let bestDist = 3; // suggest only when Levenshtein distance <= 2
+  let bestDist = 3;
   const lower = unknown.toLowerCase();
   for (const name of knownNames) {
     const d = editDistance(lower, name.toLowerCase());
@@ -165,6 +163,17 @@ export function resolveStyles(doc: Doc, styles: StylesConfig): ResolvedStyles {
           `dg: warning: edge "${e.id}": unknown kind "${e.kind}"${hint ? ` (did you mean "${hint}"?)` : ''}`,
         );
       }
+    }
+  }
+
+  // Flag test-node clutter on architecture diagrams so agents separate tests into a paired tab.
+  if (doc.role !== 'tests') {
+    const testNodeCount = doc.nodes.filter((n) => nodes[n.id] === 'test').length;
+    const testEdgeCount = doc.edges.filter((e) => edges[e.id] === 'tests').length;
+    if (testNodeCount >= 3 || testEdgeCount >= 3) {
+      warnings.push(
+        `dg: hint: architecture diagram "${doc.id}" has ${testNodeCount} test nodes and ${testEdgeCount} tests edges; move tests into a paired role="tests" diagram (for="${doc.id}") so the architecture tab stays uncluttered.`,
+      );
     }
   }
 
